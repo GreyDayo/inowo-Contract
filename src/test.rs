@@ -2963,12 +2963,32 @@ fn test_organizer_stats_are_all_zero_for_an_unknown_organizer() {
 }
 
 #[test]
-fn test_total_released_is_zero_before_any_payouts_and_updates_after_each_release() {
+fn test_transfer_ticket_preserves_price_paid_across_multiple_hops() {
     let env = Env::default();
     env.mock_all_auths();
 
     let (_, token_admin, _, client) = setup(&env);
     let organizer = Address::generate(&env);
+    let alice = Address::generate(&env);
+    let bob = Address::generate(&env);
+    let carol = Address::generate(&env);
+    let (event_id, ticket_id) = event_with_ticket(&env, &client, &token_admin, &organizer, &alice);
+
+    // Record the original price before any transfer happens.
+    let original_price = client.get_ticket(&event_id, &ticket_id).price_paid;
+
+    // First hop: A -> B.
+    client.transfer_ticket(&alice, &event_id, &ticket_id, &bob);
+    assert_eq!(
+        client.get_ticket(&event_id, &ticket_id).price_paid,
+        original_price
+    );
+
+    // Second hop: B -> C.
+    client.transfer_ticket(&bob, &event_id, &ticket_id, &carol);
+    let ticket = client.get_ticket(&event_id, &ticket_id);
+    assert_eq!(ticket.owner, carol);
+    assert_eq!(ticket.price_paid, original_price);
     let recipient = Address::generate(&env);
     let event_id = ended_event_with_funds(&env, &client, &token_admin, &organizer, &recipient);
 
