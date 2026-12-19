@@ -190,6 +190,26 @@ fn test_redeem_ticket() {
 }
 
 #[test]
+fn test_redeem_ticket_on_ended_event() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let (_, token_admin, _, client) = setup(&env);
+    let organizer = Address::generate(&env);
+    let buyer = Address::generate(&env);
+    token_admin.mint(&buyer, &50_000_000_i128);
+
+    let event_id = create_test_event(&env, &client, &organizer);
+    let ticket_id = client.buy_ticket(&buyer, &event_id, &0);
+    client.end_event(&organizer, &event_id);
+
+    assert_eq!(client.get_event(&event_id).status, EventStatus::Ended);
+    client.redeem_ticket(&organizer, &event_id, &ticket_id);
+
+    assert!(client.get_ticket(&event_id, &ticket_id).redeemed);
+}
+
+#[test]
 fn test_sponsorship_is_publicly_recorded() {
     let env = Env::default();
     env.mock_all_auths();
@@ -2338,6 +2358,34 @@ fn test_refund_after_transfer_goes_to_the_new_owner() {
     assert_eq!(token.balance(&bob), 10_000_000);
     assert_eq!(token.balance(&alice), 90_000_000);
     assert_eq!(client.get_balance(&event_id), 0);
+}
+
+#[test]
+fn test_refund_after_transfer_uses_original_price_paid() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let (token_addr, token_admin, _, client) = setup(&env);
+    let token = TokenClient::new(&env, &token_addr);
+    let organizer = Address::generate(&env);
+    let alice = Address::generate(&env);
+    let bob = Address::generate(&env);
+    token_admin.mint(&alice, &100_000_000_i128);
+
+    let event_id = create_test_event(&env, &client, &organizer);
+    // Use VIP so the expected refund is visibly tied to that purchase.
+    let ticket_id = client.buy_ticket(&alice, &event_id, &1);
+    let original_price_paid = client.get_ticket(&event_id, &ticket_id).price_paid;
+    client.transfer_ticket(&alice, &event_id, &ticket_id, &bob);
+    client.cancel_event(&organizer, &event_id);
+
+    assert_eq!(original_price_paid, 50_000_000_i128);
+    assert_eq!(
+        client.refund_ticket(&bob, &event_id, &ticket_id),
+        original_price_paid
+    );
+    assert_eq!(token.balance(&bob), original_price_paid);
+    assert_eq!(client.get_ticket(&event_id, &ticket_id).owner, bob);
 }
 
 #[test]
