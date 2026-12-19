@@ -29,6 +29,7 @@ const RECIPIENTS: usize = 2;
 /// don't exist yet.
 const MAX_EVENT_ID: u32 = 3;
 const START_BALANCE: i128 = 1_000 * 10_000_000;
+const FUNDING_GOAL: i128 = 1_000_000_000_000;
 /// (price, supply cap) of the tiers every generated event is created with.
 /// Small caps make "sold out" reachable.
 const TIERS: [(i128, u32); 2] = [(10_000_000, 3), (50_000_000, 2)];
@@ -58,6 +59,12 @@ enum Op {
         user: usize,
         event: u32,
         tier: u32,
+    },
+    AddTier {
+        caller: Who,
+        event: u32,
+        price: i128,
+        supply_cap: u32,
     },
     Redeem {
         caller: Who,
@@ -100,12 +107,28 @@ fn op_strategy() -> impl Strategy<Value = Op> {
         1 => Just(-1i128),
         8 => 1i128..=300_000_000,
     ];
+    let tier_price = prop_oneof![
+        1 => Just(0i128),
+        1 => Just(-1i128),
+        8 => 1i128..=100_000_000,
+    ];
+    let supply_cap = prop_oneof![
+        1 => Just(0u32),
+        9 => 1u32..=3,
+    ];
     prop_oneof![
         1 => (0..2usize).prop_map(|organizer| Op::Create { organizer }),
         4 => (user.clone(), event.clone(), amount.clone())
             .prop_map(|(user, event, amount)| Op::Sponsor { user, event, amount }),
-        4 => (user.clone(), event.clone(), 0u32..3)
+        4 => (user.clone(), event.clone(), 0u32..5)
             .prop_map(|(user, event, tier)| Op::Buy { user, event, tier }),
+        2 => (who.clone(), event.clone(), tier_price, supply_cap)
+            .prop_map(|(caller, event, price, supply_cap)| Op::AddTier {
+                caller,
+                event,
+                price,
+                supply_cap,
+            }),
         1 => (who.clone(), event.clone(), ticket.clone())
             .prop_map(|(caller, event, ticket)| Op::Redeem { caller, event, ticket }),
         2 => (who.clone(), event.clone()).prop_map(|(caller, event)| Op::End { caller, event }),
@@ -126,10 +149,17 @@ enum Status {
 }
 
 #[derive(Debug)]
+struct ModelTier {
+    price: i128,
+    supply_cap: u32,
+    sold: u32,
+}
+
+#[derive(Debug)]
 struct ModelEvent {
     organizer: usize,
     status: Status,
-    sold: [u32; 2],
+    tiers: StdVec<ModelTier>,
     sponsored: i128,
     sales: i128,
     released: i128,
@@ -300,7 +330,7 @@ impl Harness<'_> {
                     &String::from_str(&self.env, "desc"),
                     &String::from_str(&self.env, "venue"),
                     &1_900_000_000,
-                    &1_000_000_000_000,
+                    &FUNDING_GOAL,
                     &1_800_000_000_u64,
                     &tiers,
                 );
@@ -313,14 +343,21 @@ impl Harness<'_> {
                     &self.users[organizer],
                     &id,
                     &self.recipients[0],
-                    &1_000_000_000_000_i128,
+                    &FUNDING_GOAL,
                     &String::from_str(&self.env, "Generated budget"),
                 );
                 assert_eq!(id as usize, self.model.events.len());
                 self.model.events.push(ModelEvent {
                     organizer,
                     status: Status::Active,
-                    sold: [0; 2],
+                    tiers: TIERS
+                        .iter()
+                        .map(|&(price, supply_cap)| ModelTier {
+                            price,
+                            supply_cap,
+                            sold: 0,
+                        })
+                        .collect(),
                     sponsored: 0,
                     sales: 0,
                     released: 0,
@@ -337,9 +374,9 @@ impl Harness<'_> {
                 amount,
             } => {
                 let expect = amount > 0
-                    && self
-                        .event(event)
-                        .is_some_and(|e| e.status == Status::Active);
+                    && self.event(event).is_some_and(|e| {
+                        e.status == Status::Active && e.sponsored + e.sales + amount <= FUNDING_GOAL
+                    });
                 let ok = self
                     .client
                     .try_sponsor_event(&self.users[user], &event, &amount)
@@ -360,15 +397,16 @@ impl Harness<'_> {
             Op::Buy { user, event, tier } => {
                 let expect = self.event(event).is_some_and(|e| {
                     e.status == Status::Active
-                        && (tier as usize) < TIERS.len()
-                        && e.sold[tier as usize] < TIERS[tier as usize].1
+                        && e.tiers.get(tier as usize).is_some_and(|t| {
+                            t.sold < t.supply_cap && e.sponsored + e.sales + t.price <= FUNDING_GOAL
+                        })
                 });
                 let result = self.client.try_buy_ticket(&self.users[user], &event, &tier);
                 assert_eq!(result.is_ok(), expect, "buy {op:?}");
                 if let Ok(Ok(ticket_id)) = result {
-                    let price = TIERS[tier as usize].0;
                     let e = &mut self.model.events[event as usize];
-                    e.sold[tier as usize] += 1;
+                    let price = e.tiers[tier as usize].price;
+                    e.tiers[tier as usize].sold += 1;
                     e.sales += price;
                     self.model.user_balances[user] -= price;
                     self.model.tickets.insert(
@@ -380,6 +418,42 @@ impl Harness<'_> {
                             refunded: false,
                         },
                     );
+                    true
+                } else {
+                    false
+                }
+            }
+
+            Op::AddTier {
+                caller,
+                event,
+                price,
+                supply_cap,
+            } => {
+                let caller = self.resolve(caller, event);
+                let expect = price > 0
+                    && supply_cap > 0
+                    && self.event(event).is_some_and(|e| {
+                        e.organizer == caller
+                            && e.status == Status::Active
+                            && e.sponsored + e.sales == 0
+                    });
+                let result = self.client.try_add_tier(
+                    &self.users[caller],
+                    &event,
+                    &String::from_str(&self.env, "Added tier"),
+                    &price,
+                    &supply_cap,
+                );
+                assert_eq!(result.is_ok(), expect, "add_tier {op:?}");
+                if let Ok(Ok(tier_index)) = result {
+                    let e = &mut self.model.events[event as usize];
+                    assert_eq!(tier_index as usize, e.tiers.len());
+                    e.tiers.push(ModelTier {
+                        price,
+                        supply_cap,
+                        sold: 0,
+                    });
                     true
                 } else {
                     false

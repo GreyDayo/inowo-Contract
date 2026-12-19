@@ -96,9 +96,13 @@ Every state change emits a contract event (see the Events table in the README), 
 
 These are real, they are tracked as issues, and a few are the project's most important next steps.
 
-1. **Money left in an ended event stays there.** After `end_event`, nothing can be refunded, and funds the organizer never releases (or never budgeted) remain in escrow indefinitely.
-2. **Tokens sent straight to the contract are lost.** Only `sponsor_event` and `buy_ticket` credit an event. USDC transferred to the contract address directly is not attributed to any event and cannot be recovered.
-3. **The owner-ticket index is a history, not a live view.** `get_tickets_by_owner` returns every ticket an address has ever bought or received by transfer — including ones it has since transferred away. A caller has to check `get_ticket(...).owner` to confirm a returned ID is still current.
+1. **Money left in an ended event stays there.** After `end_event`, nothing can be refunded, and funds the organizer never releases (or never budgeted — if the published budget totals less than what was raised, or none was added) remain in escrow indefinitely.
+2. **Deadline expiration requires an external call.** Passing `funding_deadline` with the goal unmet does not freeze or cancel the event automatically — someone has to call `expire_event`. Until that call lands, the event stays `Active`, so new contributions can still arrive (and even reach `funding_goal`, blocking `expire_event`) and the organizer can still call `end_event`, which checks neither `date_unix` nor `funding_goal`.
+3. **Ticket purchases cannot partially cross the funding goal.** Both `sponsor_event` and `buy_ticket` reject contributions that would push `balance` past `funding_goal` (`Error::FundingGoalExceeded`). Once the remaining room under the goal is smaller than a tier's price, that tier cannot be bought even if its `supply_cap` has not been reached.
+4. **Tier edits lock per tier rather than on first funding.** `add_tier`, `update_event_details`, `add_budget_line`, and `remove_budget_line` all lock once `balance > 0` (the event's first sponsorship or ticket sale). `update_tier` instead locks only when that tier's `tickets_sold > 0`, so an organizer can still change an unsold tier's name, price, or supply cap after sponsors have contributed.
+5. **Removed budget lines remain as zeroed records.** `remove_budget_line` sets the line's `amount` to `0` rather than deleting it, so its ID is never reused, `budget_line_count` still includes it, and `get_budget_line` still returns `Ok` with `amount == 0` (though `release_funds` rejects any release against it with `Error::BudgetLineExceeded`).
+6. **Tokens sent straight to the contract are lost.** Only `sponsor_event` and `buy_ticket` credit an event. USDC transferred to the contract address directly is not attributed to any event and cannot be recovered.
+7. **The owner-ticket index is a history, not a live view.** `get_tickets_by_owner` returns every ticket an address has ever bought or received by transfer — including ones it has since transferred away. A caller has to check `get_ticket(...).owner` to confirm a returned ID is still current.
 
 ## Testing
 

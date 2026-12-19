@@ -3925,3 +3925,168 @@ fn test_get_organizer_stats_is_all_zero_for_an_address_that_never_organized_anyt
 
     assert_eq!(client.get_organizer_events(&stranger, &0, &50).len(), 0);
 }
+
+#[test]
+fn test_refund_ticket_by_non_owner_with_guessed_ticket_id_fails() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let (token_addr, token_admin, _, client) = setup(&env);
+    let token = TokenClient::new(&env, &token_addr);
+
+    let organizer = Address::generate(&env);
+    let alice = Address::generate(&env);
+    let bob = Address::generate(&env);
+    let stranger = Address::generate(&env);
+
+    token_admin.mint(&alice, &10_000_000_i128);
+    token_admin.mint(&bob, &50_000_000_i128);
+
+    let event_id = create_test_event(&env, &client, &organizer);
+    let alice_ticket = client.buy_ticket(&alice, &event_id, &0);
+    let bob_ticket = client.buy_ticket(&bob, &event_id, &1);
+    assert_eq!(alice_ticket, 0);
+    assert_eq!(bob_ticket, 1);
+
+    client.cancel_event(&organizer, &event_id);
+
+    let balance_before = client.get_balance(&event_id);
+    assert_eq!(balance_before, 60_000_000_i128);
+
+    for guessed_id in [alice_ticket, bob_ticket] {
+        let result = client.try_refund_ticket(&stranger, &event_id, &guessed_id);
+        assert_eq!(result.err(), Some(Ok(Error::NotTicketOwner)));
+    }
+    let cross_claim = client.try_refund_ticket(&bob, &event_id, &alice_ticket);
+    assert_eq!(cross_claim.err(), Some(Ok(Error::NotTicketOwner)));
+
+    assert_eq!(token.balance(&stranger), 0);
+    assert_eq!(token.balance(&bob), 0);
+    assert_eq!(client.get_balance(&event_id), balance_before);
+    assert!(!client.get_ticket(&event_id, &alice_ticket).refunded);
+
+    assert_eq!(
+        client.refund_ticket(&alice, &event_id, &alice_ticket),
+        10_000_000_i128
+    );
+    assert_eq!(token.balance(&alice), 10_000_000_i128);
+}
+
+#[test]
+fn test_cross_organizer_isolation_for_event_scoped_admin_functions() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let (_, token_admin, _, client) = setup(&env);
+    let organizer_a = Address::generate(&env);
+    let organizer_b = Address::generate(&env);
+    let buyer = Address::generate(&env);
+    let recipient = Address::generate(&env);
+
+    token_admin.mint(&buyer, &100_000_000_i128);
+
+    let event_a = create_test_event(&env, &client, &organizer_a);
+    let event_b = create_test_event(&env, &client, &organizer_b);
+    assert_ne!(event_a, event_b);
+
+    let line_b = client.add_budget_line(
+        &organizer_b,
+        &event_b,
+        &recipient,
+        &50_000_000_i128,
+        &String::from_str(&env, "Venue"),
+    );
+
+    assert_eq!(
+        client
+            .try_add_tier(
+                &organizer_a,
+                &event_b,
+                &String::from_str(&env, "VIP+"),
+                &100_000_000_i128,
+                &5,
+            )
+            .err(),
+        Some(Ok(Error::NotOrganizer))
+    );
+    assert_eq!(
+        client
+            .try_update_tier(
+                &organizer_a,
+                &event_b,
+                &0,
+                &String::from_str(&env, "Hijacked"),
+                &1_000_000_i128,
+                &1,
+            )
+            .err(),
+        Some(Ok(Error::NotOrganizer))
+    );
+    assert_eq!(
+        client
+            .try_update_event_details(
+                &organizer_a,
+                &event_b,
+                &String::from_str(&env, "Hijacked"),
+                &String::from_str(&env, "Hijacked desc"),
+                &String::from_str(&env, "Hijacked venue"),
+            )
+            .err(),
+        Some(Ok(Error::NotOrganizer))
+    );
+    assert_eq!(
+        client
+            .try_add_budget_line(
+                &organizer_a,
+                &event_b,
+                &organizer_a,
+                &50_000_000_i128,
+                &String::from_str(&env, "Drain"),
+            )
+            .err(),
+        Some(Ok(Error::NotOrganizer))
+    );
+    assert_eq!(
+        client
+            .try_remove_budget_line(&organizer_a, &event_b, &line_b)
+            .err(),
+        Some(Ok(Error::NotOrganizer))
+    );
+    assert_eq!(
+        client.try_end_event(&organizer_a, &event_b).err(),
+        Some(Ok(Error::NotOrganizer))
+    );
+    assert_eq!(
+        client.try_cancel_event(&organizer_a, &event_b).err(),
+        Some(Ok(Error::NotOrganizer))
+    );
+
+    let ticket_b = client.buy_ticket(&buyer, &event_b, &0);
+    assert_eq!(
+        client
+            .try_redeem_ticket(&organizer_a, &event_b, &ticket_b)
+            .err(),
+        Some(Ok(Error::NotOrganizer))
+    );
+
+    client.end_event(&organizer_b, &event_b);
+    assert_eq!(
+        client
+            .try_release_funds(&organizer_a, &event_b, &line_b, &10_000_000_i128)
+            .err(),
+        Some(Ok(Error::NotOrganizer))
+    );
+
+    let payout_b = client.release_funds(&organizer_b, &event_b, &line_b, &10_000_000_i128);
+    let receipt_hash = BytesN::from_array(&env, &[7u8; 32]);
+    assert_eq!(
+        client
+            .try_attach_receipt(&organizer_a, &event_b, &payout_b, &receipt_hash, &None)
+            .err(),
+        Some(Ok(Error::NotOrganizer))
+    );
+
+    assert_eq!(client.get_event(&event_b).status, EventStatus::Ended);
+    assert_eq!(client.get_balance(&event_b), 0);
+    assert_eq!(client.get_event(&event_a).status, EventStatus::Active);
+}
