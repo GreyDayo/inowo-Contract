@@ -4141,3 +4141,98 @@ fn test_budgeted_total_storage_extends_ttl() {
         );
     });
 }
+
+fn decay_organizer_stats_ttl(env: &Env, contract_id: &Address, organizer: &Address) {
+    let step = TTL_EXTEND_TO - TTL_THRESHOLD + 1;
+    env.ledger().set_sequence_number(env.ledger().sequence() + step);
+    env.as_contract(contract_id, || {
+        let persistent = env.storage().persistent();
+        assert!(persistent.get_ttl(&DataKey::OrganizerStats(organizer.clone())) < TTL_THRESHOLD);
+    });
+}
+
+fn assert_organizer_stats_ttl_extended(env: &Env, contract_id: &Address, organizer: &Address) {
+    env.as_contract(contract_id, || {
+        let persistent = env.storage().persistent();
+        assert_eq!(
+            persistent.get_ttl(&DataKey::OrganizerStats(organizer.clone())),
+            TTL_EXTEND_TO
+        );
+    });
+}
+
+#[test]
+fn test_organizer_stats_storage_extends_ttl_after_money_moving_calls() {
+    {
+        let env = Env::default();
+        env.mock_all_auths();
+        let (_, token_admin, contract_id, client) = setup(&env);
+        let organizer = Address::generate(&env);
+        let sponsor = Address::generate(&env);
+        token_admin.mint(&sponsor, &50_000_000_i128);
+        let event_id = create_test_event(&env, &client, &organizer);
+
+        decay_organizer_stats_ttl(&env, &contract_id, &organizer);
+        client.sponsor_event(&sponsor, &event_id, &20_000_000_i128);
+        assert_organizer_stats_ttl_extended(&env, &contract_id, &organizer);
+    }
+
+    {
+        let env = Env::default();
+        env.mock_all_auths();
+        let (_, token_admin, contract_id, client) = setup(&env);
+        let organizer = Address::generate(&env);
+        let buyer = Address::generate(&env);
+        token_admin.mint(&buyer, &50_000_000_i128);
+        let event_id = create_test_event(&env, &client, &organizer);
+
+        decay_organizer_stats_ttl(&env, &contract_id, &organizer);
+        client.buy_ticket(&buyer, &event_id, &0);
+        assert_organizer_stats_ttl_extended(&env, &contract_id, &organizer);
+    }
+
+    {
+        let env = Env::default();
+        env.mock_all_auths();
+        let (_, token_admin, contract_id, client) = setup(&env);
+        let organizer = Address::generate(&env);
+        let recipient = Address::generate(&env);
+        let event_id = ended_event_with_funds(&env, &client, &token_admin, &organizer, &recipient);
+
+        decay_organizer_stats_ttl(&env, &contract_id, &organizer);
+        client.release_funds(&organizer, &event_id, &0, &100_000_000_i128);
+        assert_organizer_stats_ttl_extended(&env, &contract_id, &organizer);
+    }
+
+    {
+        let env = Env::default();
+        env.mock_all_auths();
+        let (_, token_admin, contract_id, client) = setup(&env);
+        let organizer = Address::generate(&env);
+        let buyer = Address::generate(&env);
+        token_admin.mint(&buyer, &50_000_000_i128);
+        let event_id = create_test_event(&env, &client, &organizer);
+        let ticket_id = client.buy_ticket(&buyer, &event_id, &0);
+        client.cancel_event(&organizer, &event_id);
+
+        decay_organizer_stats_ttl(&env, &contract_id, &organizer);
+        client.refund_ticket(&buyer, &event_id, &ticket_id);
+        assert_organizer_stats_ttl_extended(&env, &contract_id, &organizer);
+    }
+
+    {
+        let env = Env::default();
+        env.mock_all_auths();
+        let (_, token_admin, contract_id, client) = setup(&env);
+        let organizer = Address::generate(&env);
+        let sponsor = Address::generate(&env);
+        token_admin.mint(&sponsor, &50_000_000_i128);
+        let event_id = create_test_event(&env, &client, &organizer);
+        client.sponsor_event(&sponsor, &event_id, &20_000_000_i128);
+        client.cancel_event(&organizer, &event_id);
+
+        decay_organizer_stats_ttl(&env, &contract_id, &organizer);
+        client.refund_sponsorship(&sponsor, &event_id);
+        assert_organizer_stats_ttl_extended(&env, &contract_id, &organizer);
+    }
+}
