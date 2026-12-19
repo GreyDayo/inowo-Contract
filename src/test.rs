@@ -3925,3 +3925,49 @@ fn test_get_organizer_stats_is_all_zero_for_an_address_that_never_organized_anyt
 
     assert_eq!(client.get_organizer_events(&stranger, &0, &50).len(), 0);
 }
+
+#[test]
+fn test_refund_ticket_by_non_owner_with_guessed_ticket_id_fails() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let (token_addr, token_admin, _, client) = setup(&env);
+    let token = TokenClient::new(&env, &token_addr);
+
+    let organizer = Address::generate(&env);
+    let alice = Address::generate(&env);
+    let bob = Address::generate(&env);
+    let stranger = Address::generate(&env);
+
+    token_admin.mint(&alice, &10_000_000_i128);
+    token_admin.mint(&bob, &50_000_000_i128);
+
+    let event_id = create_test_event(&env, &client, &organizer);
+    let alice_ticket = client.buy_ticket(&alice, &event_id, &0);
+    let bob_ticket = client.buy_ticket(&bob, &event_id, &1);
+    assert_eq!(alice_ticket, 0);
+    assert_eq!(bob_ticket, 1);
+
+    client.cancel_event(&organizer, &event_id);
+
+    let balance_before = client.get_balance(&event_id);
+    assert_eq!(balance_before, 60_000_000_i128);
+
+    for guessed_id in [alice_ticket, bob_ticket] {
+        let result = client.try_refund_ticket(&stranger, &event_id, &guessed_id);
+        assert_eq!(result.err(), Some(Ok(Error::NotTicketOwner)));
+    }
+    let cross_claim = client.try_refund_ticket(&bob, &event_id, &alice_ticket);
+    assert_eq!(cross_claim.err(), Some(Ok(Error::NotTicketOwner)));
+
+    assert_eq!(token.balance(&stranger), 0);
+    assert_eq!(token.balance(&bob), 0);
+    assert_eq!(client.get_balance(&event_id), balance_before);
+    assert!(!client.get_ticket(&event_id, &alice_ticket).refunded);
+
+    assert_eq!(
+        client.refund_ticket(&alice, &event_id, &alice_ticket),
+        10_000_000_i128
+    );
+    assert_eq!(token.balance(&alice), 10_000_000_i128);
+}
