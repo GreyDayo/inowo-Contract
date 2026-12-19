@@ -4090,3 +4090,70 @@ fn test_cross_organizer_isolation_for_event_scoped_admin_functions() {
     assert_eq!(client.get_balance(&event_b), 0);
     assert_eq!(client.get_event(&event_a).status, EventStatus::Active);
 }
+
+#[test]
+fn test_get_budget_line_remaining_tracks_unreleased_and_partial_releases() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let (_, token_admin, _, client) = setup(&env);
+    let organizer = Address::generate(&env);
+    let sponsor = Address::generate(&env);
+    let recipient_a = Address::generate(&env);
+    let recipient_b = Address::generate(&env);
+
+    token_admin.mint(&sponsor, &300_000_000_i128);
+
+    let event_id = create_test_event(&env, &client, &organizer);
+    let line_partial = client.add_budget_line(
+        &organizer,
+        &event_id,
+        &recipient_a,
+        &200_000_000_i128,
+        &String::from_str(&env, "Venue"),
+    );
+    let line_untouched = client.add_budget_line(
+        &organizer,
+        &event_id,
+        &recipient_b,
+        &100_000_000_i128,
+        &String::from_str(&env, "Sound"),
+    );
+
+    assert_eq!(
+        client.get_budget_line_remaining(&event_id, &line_partial),
+        200_000_000_i128
+    );
+    assert_eq!(
+        client.get_budget_line_remaining(&event_id, &line_untouched),
+        100_000_000_i128
+    );
+
+    client.sponsor_event(&sponsor, &event_id, &300_000_000_i128);
+    client.end_event(&organizer, &event_id);
+
+    client.release_funds(&organizer, &event_id, &line_partial, &75_000_000_i128);
+    assert_eq!(
+        client.get_budget_line_remaining(&event_id, &line_partial),
+        125_000_000_i128
+    );
+    assert_eq!(
+        client.get_budget_line_remaining(&event_id, &line_untouched),
+        100_000_000_i128
+    );
+
+    client.release_funds(&organizer, &event_id, &line_partial, &125_000_000_i128);
+    assert_eq!(
+        client.get_budget_line_remaining(&event_id, &line_partial),
+        0
+    );
+
+    assert_eq!(
+        client.try_get_budget_line_remaining(&event_id, &99).err(),
+        Some(Ok(Error::BudgetLineNotFound))
+    );
+    assert_eq!(
+        client.try_get_budget_line_remaining(&99, &0).err(),
+        Some(Ok(Error::EventNotFound))
+    );
+}

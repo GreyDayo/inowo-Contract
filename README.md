@@ -209,6 +209,7 @@ Never hand-edit `bindings/src/index.ts`; CI regenerates it and fails if the comm
 | `get_payout` | `event_id: u32, payout_id: u32` | `Payout` | A single payout record, including which budget line it was released against and its receipt hash/URI if one has been attached |
 | `payout_count` | `event_id: u32` | `u32` | Payouts released for an event |
 | `get_budget_line` | `event_id: u32, line_id: u32` | `BudgetLine` | A single budget line, including how much has been released against it |
+| `get_budget_line_remaining` | `event_id: u32, line_id: u32` | `i128` | How much of a budget line remains unreleased (`amount - released`) |
 | `budget_line_count` | `event_id: u32` | `u32` | Budget lines published for an event |
 | `total_released` | `event_id: u32` | `i128` | Total USDC released from an event's escrow |
 | `get_token` | — | `Address` | The configured USDC token address |
