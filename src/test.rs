@@ -4118,7 +4118,8 @@ fn test_budgeted_total_storage_extends_ttl() {
     });
 
     let step = TTL_EXTEND_TO - TTL_THRESHOLD + 1;
-    env.ledger().set_sequence_number(env.ledger().sequence() + step);
+    env.ledger()
+        .set_sequence_number(env.ledger().sequence() + step);
 
     env.as_contract(&contract_id, || {
         let persistent = env.storage().persistent();
@@ -4144,7 +4145,8 @@ fn test_budgeted_total_storage_extends_ttl() {
 
 fn decay_organizer_stats_ttl(env: &Env, contract_id: &Address, organizer: &Address) {
     let step = TTL_EXTEND_TO - TTL_THRESHOLD + 1;
-    env.ledger().set_sequence_number(env.ledger().sequence() + step);
+    env.ledger()
+        .set_sequence_number(env.ledger().sequence() + step);
     env.as_contract(contract_id, || {
         let persistent = env.storage().persistent();
         assert!(persistent.get_ttl(&DataKey::OrganizerStats(organizer.clone())) < TTL_THRESHOLD);
