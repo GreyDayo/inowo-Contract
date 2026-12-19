@@ -4090,3 +4090,54 @@ fn test_cross_organizer_isolation_for_event_scoped_admin_functions() {
     assert_eq!(client.get_balance(&event_b), 0);
     assert_eq!(client.get_event(&event_a).status, EventStatus::Active);
 }
+
+#[test]
+fn test_budgeted_total_storage_extends_ttl() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let (_, _, contract_id, client) = setup(&env);
+    let organizer = Address::generate(&env);
+    let recipient = Address::generate(&env);
+    let event_id = create_test_event(&env, &client, &organizer);
+
+    client.add_budget_line(
+        &organizer,
+        &event_id,
+        &recipient,
+        &100_000_000_i128,
+        &String::from_str(&env, "Venue"),
+    );
+
+    env.as_contract(&contract_id, || {
+        let persistent = env.storage().persistent();
+        assert_eq!(
+            persistent.get_ttl(&DataKey::BudgetedTotal(event_id)),
+            TTL_EXTEND_TO
+        );
+    });
+
+    let step = TTL_EXTEND_TO - TTL_THRESHOLD + 1;
+    env.ledger().set_sequence_number(env.ledger().sequence() + step);
+
+    env.as_contract(&contract_id, || {
+        let persistent = env.storage().persistent();
+        assert!(persistent.get_ttl(&DataKey::BudgetedTotal(event_id)) < TTL_THRESHOLD);
+    });
+
+    client.add_budget_line(
+        &organizer,
+        &event_id,
+        &recipient,
+        &50_000_000_i128,
+        &String::from_str(&env, "Sound"),
+    );
+
+    env.as_contract(&contract_id, || {
+        let persistent = env.storage().persistent();
+        assert_eq!(
+            persistent.get_ttl(&DataKey::BudgetedTotal(event_id)),
+            TTL_EXTEND_TO
+        );
+    });
+}
