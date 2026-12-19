@@ -107,6 +107,16 @@ For how money moves, what the contract guarantees, and its known limitations, re
 rustup target add wasm32v1-none
 ```
 
+### Quickstart
+
+Run the full verification bar (formatting check, clippy, unit/property tests, and release WASM build) with one command:
+
+```bash
+make check
+```
+
+Individual `Makefile` targets are also available: `make fmt`, `make fmt-check`, `make lint`, `make test`, `make build`, and `make bindings`.
+
 ### Build
 
 ```bash
