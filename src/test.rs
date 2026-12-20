@@ -4651,3 +4651,20 @@ fn test_organizer_stats_storage_extends_ttl_after_money_moving_calls() {
         assert_organizer_stats_ttl_extended(&env, &contract_id, &organizer);
     }
 }
+
+#[test]
+fn test_event_without_budget_lines_can_end_but_release_funds_fails() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let (_, token_admin, _, client) = setup(&env);
+    let organizer = Address::generate(&env);
+    let event_id = ended_event_with_funds_without_budget(&env, &client, &token_admin, &organizer);
+
+    assert_eq!(client.budget_line_count(&event_id), 0);
+    assert_eq!(client.get_event(&event_id).status, EventStatus::Ended);
+
+    let result = client.try_release_funds(&organizer, &event_id, &0, &1_i128);
+    assert_eq!(result.err(), Some(Ok(Error::BudgetLineNotFound)));
+    assert_eq!(client.get_balance(&event_id), 400_000_000);
+}
