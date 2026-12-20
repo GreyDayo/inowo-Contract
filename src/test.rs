@@ -463,6 +463,62 @@ fn test_get_balance_reflects_ticket_and_sponsor_payments() {
 }
 
 #[test]
+fn test_get_remaining_funding_goal_unfunded_event() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let (_, _, _, client) = setup(&env);
+    let organizer = Address::generate(&env);
+
+    let event_id = create_test_event(&env, &client, &organizer);
+
+    // Goal is 50 USDC, nothing has been contributed yet.
+    assert_eq!(client.get_remaining_funding_goal(&event_id), 500_000_000_i128);
+}
+
+#[test]
+fn test_get_remaining_funding_goal_partially_funded_event() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let (_, token_admin, _, client) = setup(&env);
+    let organizer = Address::generate(&env);
+    let buyer = Address::generate(&env);
+    let sponsor = Address::generate(&env);
+
+    token_admin.mint(&buyer, &100_000_000_i128); // 10 USDC
+    token_admin.mint(&sponsor, &500_000_000_i128); // 50 USDC
+
+    let event_id = create_test_event(&env, &client, &organizer);
+
+    client.buy_ticket(&buyer, &event_id, &0); // 1 USDC
+    client.sponsor_event(&sponsor, &event_id, &200_000_000_i128); // 20 USDC
+
+    // Goal is 50 USDC, balance is 21 USDC, so 29 USDC remains.
+    assert_eq!(client.get_remaining_funding_goal(&event_id), 290_000_000_i128);
+}
+
+#[test]
+fn test_get_remaining_funding_goal_fully_funded_event() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let (_, token_admin, _, client) = setup(&env);
+    let organizer = Address::generate(&env);
+    let sponsor = Address::generate(&env);
+
+    token_admin.mint(&sponsor, &1_000_000_000_i128); // 100 USDC
+
+    let event_id = create_test_event(&env, &client, &organizer);
+
+    // Sponsor the exact goal: 50 USDC.
+    client.sponsor_event(&sponsor, &event_id, &500_000_000_i128);
+
+    // The goal is reached, so nothing remains — never negative.
+    assert_eq!(client.get_remaining_funding_goal(&event_id), 0);
+}
+
+#[test]
 fn test_invalid_tier_index_rejected() {
     let env = Env::default();
     env.mock_all_auths();

@@ -198,6 +198,7 @@ pub enum Error {
 // Every state change emits an event so indexers can follow an event's full
 // money flow without polling contract storage.
 
+/// Published when an organizer successfully creates a new event.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct EventCreated {
@@ -209,6 +210,7 @@ pub struct EventCreated {
     pub date_unix: u64,
 }
 
+/// Published when a sponsor successfully contributes USDC to an event.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Sponsored {
@@ -219,6 +221,7 @@ pub struct Sponsored {
     pub amount: i128,
 }
 
+/// Published when a buyer successfully purchases a ticket in a tier.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TicketPurchased {
@@ -231,6 +234,7 @@ pub struct TicketPurchased {
     pub price: i128,
 }
 
+/// Published when a ticket owner transfers their ticket to another address.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TicketTransferred {
@@ -242,6 +246,7 @@ pub struct TicketTransferred {
     pub ticket_id: u32,
 }
 
+/// Published when an organizer adds a new ticket tier to an event.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TierAdded {
@@ -253,6 +258,7 @@ pub struct TierAdded {
     pub supply_cap: u32,
 }
 
+/// Published when an organizer updates a tier's name, price, or supply cap.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TierUpdated {
@@ -261,6 +267,7 @@ pub struct TierUpdated {
     pub tier_index: u32,
 }
 
+/// Published when an organizer updates an event's name, description, or venue.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct EventDetailsUpdated {
@@ -268,6 +275,7 @@ pub struct EventDetailsUpdated {
     pub event_id: u32,
 }
 
+/// Published when an organizer checks in (redeems) a ticket at the door.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TicketRedeemed {
@@ -276,6 +284,7 @@ pub struct TicketRedeemed {
     pub ticket_id: u32,
 }
 
+/// Published when an organizer closes an event, transitioning it from Active to Ended.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct EventEnded {
@@ -284,6 +293,7 @@ pub struct EventEnded {
     pub balance: i128,
 }
 
+/// Published when an organizer cancels an active event.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct EventCancelled {
@@ -303,6 +313,7 @@ pub struct EventExpired {
     pub balance: i128,
 }
 
+/// Published when a ticket owner successfully claims a refund for a cancelled event.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TicketRefunded {
@@ -314,6 +325,7 @@ pub struct TicketRefunded {
     pub amount: i128,
 }
 
+/// Published when a sponsor successfully claims back their contribution to a cancelled event.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SponsorshipRefunded {
@@ -324,6 +336,7 @@ pub struct SponsorshipRefunded {
     pub amount: i128,
 }
 
+/// Published when the organizer successfully releases funds from an event's escrow against a budget line.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FundsReleased {
@@ -350,6 +363,7 @@ pub struct BudgetLineAdded {
     pub purpose: String,
 }
 
+/// Published when an organizer removes a published budget line before anyone has funded the event.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BudgetLineRemoved {
@@ -358,6 +372,7 @@ pub struct BudgetLineRemoved {
     pub line_id: u32,
 }
 
+/// Published when an organizer attaches a receipt hash to a released payout.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReceiptAttached {
@@ -1549,6 +1564,15 @@ impl InowoContract {
 
     pub fn get_balance(env: Env, event_id: u32) -> Result<i128, Error> {
         Ok(load_event(&env, event_id)?.balance)
+    }
+
+    /// Returns how much of an event's funding goal is still unfunded
+    /// (`funding_goal - balance`), saturating at zero — once the goal is
+    /// reached there is nothing left to raise. Saves clients from computing
+    /// this themselves from two separate reads.
+    pub fn get_remaining_funding_goal(env: Env, event_id: u32) -> Result<i128, Error> {
+        let event = load_event(&env, event_id)?;
+        Ok((event.funding_goal - event.balance).max(0))
     }
 
     pub fn get_organizer(env: Env, event_id: u32) -> Result<Address, Error> {
