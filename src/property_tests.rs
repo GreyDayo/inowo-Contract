@@ -45,6 +45,12 @@ enum Who {
     User(usize),
 }
 
+#[derive(Debug, Clone, Copy)]
+enum TierChoice {
+    Added(usize),
+    Index(u32),
+}
+
 #[derive(Debug, Clone)]
 enum Op {
     Create {
@@ -58,7 +64,7 @@ enum Op {
     Buy {
         user: usize,
         event: u32,
-        tier: u32,
+        tier: TierChoice,
     },
     AddTier {
         caller: Who,
@@ -116,11 +122,15 @@ fn op_strategy() -> impl Strategy<Value = Op> {
         1 => Just(0u32),
         9 => 1u32..=3,
     ];
+    let tier = prop_oneof![
+        2 => (0..4usize).prop_map(TierChoice::Added),
+        2 => (0u32..5).prop_map(TierChoice::Index),
+    ];
     prop_oneof![
         1 => (0..2usize).prop_map(|organizer| Op::Create { organizer }),
         4 => (user.clone(), event.clone(), amount.clone())
             .prop_map(|(user, event, amount)| Op::Sponsor { user, event, amount }),
-        4 => (user.clone(), event.clone(), 0u32..5)
+        4 => (user.clone(), event.clone(), tier)
             .prop_map(|(user, event, tier)| Op::Buy { user, event, tier }),
         2 => (who.clone(), event.clone(), tier_price, supply_cap)
             .prop_map(|(caller, event, price, supply_cap)| Op::AddTier {
@@ -303,6 +313,19 @@ impl Harness<'_> {
         }
     }
 
+    fn resolve_tier(&self, choice: TierChoice, event: u32) -> u32 {
+        match choice {
+            TierChoice::Added(k) => match self.event(event) {
+                Some(e) if e.tiers.len() > TIERS.len() => {
+                    let added = e.tiers.len() - TIERS.len();
+                    (TIERS.len() + (k % added)) as u32
+                }
+                _ => 0,
+            },
+            TierChoice::Index(tier) => tier,
+        }
+    }
+
     /// Applies one operation. Returns whether the contract accepted it, after
     /// asserting the contract agreed with the model about whether it should.
     fn apply(&mut self, op: &Op) -> bool {
@@ -395,6 +418,7 @@ impl Harness<'_> {
             }
 
             Op::Buy { user, event, tier } => {
+                let tier = self.resolve_tier(tier, event);
                 let expect = self.event(event).is_some_and(|e| {
                     e.status == Status::Active
                         && e.tiers.get(tier as usize).is_some_and(|t| {
@@ -658,4 +682,36 @@ proptest! {
             h.check_invariants();
         }
     }
+}
+
+#[test]
+fn buy_from_dynamically_added_tier_matches_model() {
+    let mut h = Harness::new();
+    assert!(h.apply(&Op::Create { organizer: 0 }));
+    assert!(h.apply(&Op::AddTier {
+        caller: Who::Rightful(0),
+        event: 0,
+        price: 25_000_000,
+        supply_cap: 1,
+    }));
+    assert!(h.apply(&Op::Buy {
+        user: 1,
+        event: 0,
+        tier: TierChoice::Added(0),
+    }));
+    assert!(!h.apply(&Op::Buy {
+        user: 2,
+        event: 0,
+        tier: TierChoice::Added(0),
+    }));
+    assert!(h.apply(&Op::Cancel {
+        caller: Who::Rightful(0),
+        event: 0,
+    }));
+    assert!(h.apply(&Op::RefundTicket {
+        user: Who::Rightful(0),
+        event: 0,
+        ticket: 0,
+    }));
+    h.check_invariants();
 }
