@@ -4690,3 +4690,37 @@ fn test_update_tier_rejects_index_equal_to_tier_count() {
     assert_eq!(result.err(), Some(Ok(Error::InvalidTier)));
     assert_eq!(client.tier_count(&event_id), count);
 }
+
+#[test]
+fn test_budget_line_purpose_limit_counts_bytes_not_characters() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let (_, _, _, client) = setup(&env);
+    let organizer = Address::generate(&env);
+    let recipient = Address::generate(&env);
+    let event_id = create_test_event(&env, &client, &organizer);
+
+    // Builds an ASCII prefix followed by `tail`, so the byte length is exact.
+    let build = |prefix_len: usize, tail: &str| {
+        let mut bytes: StdVec<u8> = StdVec::new();
+        bytes.extend_from_slice(&std::vec![b'x'; prefix_len]);
+        bytes.extend_from_slice(tail.as_bytes());
+        String::from_bytes(&env, &bytes)
+    };
+
+    // 198 + 2 bytes ("\u{e9}") and 197 + 3 bytes ("\u{20ac}") are exactly 200 bytes.
+    let two_byte_ok = build(198, "\u{e9}");
+    let three_byte_ok = build(197, "\u{20ac}");
+    assert_eq!(two_byte_ok.len(), MAX_MEMO_LEN);
+    assert_eq!(three_byte_ok.len(), MAX_MEMO_LEN);
+    client.add_budget_line(&organizer, &event_id, &recipient, &1_i128, &two_byte_ok);
+    client.add_budget_line(&organizer, &event_id, &recipient, &1_i128, &three_byte_ok);
+
+    // 199 + 2 bytes is 200 characters but 201 bytes: rejected.
+    let over = build(199, "\u{e9}");
+    assert_eq!(over.len(), MAX_MEMO_LEN + 1);
+    let result = client.try_add_budget_line(&organizer, &event_id, &recipient, &1_i128, &over);
+    assert_eq!(result.err(), Some(Ok(Error::InvalidMemo)));
+    assert_eq!(client.budget_line_count(&event_id), 2);
+}
