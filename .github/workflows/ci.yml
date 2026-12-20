@@ -30,6 +30,7 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
 
       - name: Run tests
+        timeout-minutes: 5
         run: cargo test
 
       - name: Build WASM
@@ -85,3 +86,12 @@ jobs:
       - name: Build bindings package
         working-directory: bindings
         run: npm run build
+
+  audit:
+    name: Dependency Security Audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: rustsec/audit-check@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}

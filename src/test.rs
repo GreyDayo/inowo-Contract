@@ -4091,6 +4091,10 @@ fn test_cross_organizer_isolation_for_event_scoped_admin_functions() {
     assert_eq!(client.get_event(&event_a).status, EventStatus::Active);
 }
 
+/// Verifies (#89) that the funding-goal cap rejects maximal contributions
+/// long before `event.balance + amount` can approach `i128::MAX`.
+#[test]
+fn test_sponsor_event_rejects_maximal_contribution_before_i128_overflow() {
 #[test]
 fn test_release_funds_rejects_exact_zero_amount() {
     let env = Env::default();
@@ -4098,6 +4102,17 @@ fn test_release_funds_rejects_exact_zero_amount() {
     let (_, token_admin, _, client) = setup(&env);
     let organizer = Address::generate(&env);
     let sponsor = Address::generate(&env);
+    let max_contrib = i128::MAX;
+    token_admin.mint(&sponsor, &max_contrib);
+
+    let event_id = create_test_event(&env, &client, &organizer);
+    assert_eq!(
+        client
+            .try_sponsor_event(&sponsor, &event_id, &max_contrib)
+            .err(),
+        Some(Ok(Error::FundingGoalExceeded))
+    );
+    assert_eq!(client.get_balance(&event_id), 0_i128);
     let recipient = Address::generate(&env);
     token_admin.mint(&sponsor, &100_000_000_i128);
 
