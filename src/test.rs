@@ -4653,6 +4653,24 @@ fn test_organizer_stats_storage_extends_ttl_after_money_moving_calls() {
 }
 
 #[test]
+fn test_event_without_budget_lines_can_end_but_release_funds_fails() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let (_, token_admin, _, client) = setup(&env);
+    let organizer = Address::generate(&env);
+    let event_id = ended_event_with_funds_without_budget(&env, &client, &token_admin, &organizer);
+
+    assert_eq!(client.budget_line_count(&event_id), 0);
+    assert_eq!(client.get_event(&event_id).status, EventStatus::Ended);
+
+    let result = client.try_release_funds(&organizer, &event_id, &0, &1_i128);
+    assert_eq!(result.err(), Some(Ok(Error::BudgetLineNotFound)));
+    assert_eq!(client.get_balance(&event_id), 400_000_000);
+}
+
+#[test]
+fn test_update_tier_rejects_index_equal_to_tier_count() {
 fn test_add_tier_appears_after_original_tiers_in_order() {
 fn test_update_tier_rejects_zero_supply_cap() {
     let env = Env::default();
@@ -4660,6 +4678,57 @@ fn test_update_tier_rejects_zero_supply_cap() {
 
     let (_, _, _, client) = setup(&env);
     let organizer = Address::generate(&env);
+    let event_id = create_test_event(&env, &client, &organizer);
+    let count = client.tier_count(&event_id);
+
+    let result = client.try_update_tier(
+        &organizer,
+        &event_id,
+        &count,
+        &String::from_str(&env, "Ghost"),
+        &10_000_000_i128,
+        &10,
+    );
+    assert_eq!(result.err(), Some(Ok(Error::InvalidTier)));
+    assert_eq!(client.tier_count(&event_id), count);
+}
+
+#[test]
+fn test_budget_line_purpose_limit_counts_bytes_not_characters() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let (_, _, _, client) = setup(&env);
+    let organizer = Address::generate(&env);
+    let recipient = Address::generate(&env);
+    let event_id = create_test_event(&env, &client, &organizer);
+
+    // Builds an ASCII prefix followed by `tail`, so the byte length is exact.
+    let build = |prefix_len: usize, tail: &str| {
+        let mut bytes: StdVec<u8> = StdVec::new();
+        bytes.extend_from_slice(&std::vec![b'x'; prefix_len]);
+        bytes.extend_from_slice(tail.as_bytes());
+        String::from_bytes(&env, &bytes)
+    };
+
+    // 198 + 2 bytes ("\u{e9}") and 197 + 3 bytes ("\u{20ac}") are exactly 200 bytes.
+    let two_byte_ok = build(198, "\u{e9}");
+    let three_byte_ok = build(197, "\u{20ac}");
+    assert_eq!(two_byte_ok.len(), MAX_MEMO_LEN);
+    assert_eq!(three_byte_ok.len(), MAX_MEMO_LEN);
+    client.add_budget_line(&organizer, &event_id, &recipient, &1_i128, &two_byte_ok);
+    client.add_budget_line(&organizer, &event_id, &recipient, &1_i128, &three_byte_ok);
+
+    // 199 + 2 bytes is 200 characters but 201 bytes: rejected.
+    let over = build(199, "\u{e9}");
+    assert_eq!(over.len(), MAX_MEMO_LEN + 1);
+    let result = client.try_add_budget_line(&organizer, &event_id, &recipient, &1_i128, &over);
+    assert_eq!(result.err(), Some(Ok(Error::InvalidMemo)));
+    assert_eq!(client.budget_line_count(&event_id), 2);
+}
+
+#[test]
+fn test_add_tier_twenty_tiers_all_returned() {
     // default_tiers has 2 tiers (General + VIP).
     let event_id = create_test_event(&env, &client, &organizer);
 
@@ -4726,6 +4795,24 @@ fn test_update_tier_price_decrease_and_increase_both_persist() {
 
     let (_, _, _, client) = setup(&env);
     let organizer = Address::generate(&env);
+    // default_tiers has 2 tiers; add 18 more for a total of 20.
+    let event_id = create_test_event(&env, &client, &organizer);
+
+    for i in 0..18_u32 {
+        let index = client.add_tier(
+            &organizer,
+            &event_id,
+            &String::from_str(&env, "Extra"),
+            &(10_000_000_i128 + i as i128),
+            &10,
+        );
+        assert_eq!(index, 2 + i);
+    }
+
+    assert_eq!(client.tier_count(&event_id), 20);
+    let tiers = client.get_tiers(&event_id);
+    assert_eq!(tiers.len(), 20);
+    assert_eq!(tiers.get(19).unwrap().price, 10_000_017);
     let event_id = create_test_event(&env, &client, &organizer);
     let name = String::from_str(&env, "General");
 
