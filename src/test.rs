@@ -4653,12 +4653,55 @@ fn test_organizer_stats_storage_extends_ttl_after_money_moving_calls() {
 }
 
 #[test]
+fn test_add_tier_appears_after_original_tiers_in_order() {
 fn test_update_tier_rejects_zero_supply_cap() {
     let env = Env::default();
     env.mock_all_auths();
 
     let (_, _, _, client) = setup(&env);
     let organizer = Address::generate(&env);
+    // default_tiers has 2 tiers (General + VIP).
+    let event_id = create_test_event(&env, &client, &organizer);
+
+    client.add_tier(
+        &organizer,
+        &event_id,
+        &String::from_str(&env, "Early Bird"),
+        &5_000_000_i128,
+        &10,
+    );
+
+    let tiers = client.get_tiers(&event_id);
+    assert_eq!(tiers.len(), 3);
+    assert_eq!(tiers.get(0).unwrap().name, String::from_str(&env, "General"));
+    assert_eq!(tiers.get(1).unwrap().name, String::from_str(&env, "VIP"));
+    assert_eq!(tiers.get(2).unwrap().name, String::from_str(&env, "Early Bird"));
+}
+
+#[test]
+fn test_remaining_funding_goal_can_never_go_negative() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    // `get_remaining_funding_goal` is tracked in a separate issue. Until it
+    // lands, this pins the invariant it relies on to clamp at zero:
+    // `balance` can never exceed `funding_goal`, so `goal - balance >= 0`.
+    let (_, token_admin, _, client) = setup(&env);
+    let sponsor = Address::generate(&env);
+    token_admin.mint(&sponsor, &1_000_000_000_i128);
+    let organizer = Address::generate(&env);
+    let event_id = create_test_event(&env, &client, &organizer);
+    let goal = client.get_event(&event_id).funding_goal;
+
+    // Fund exactly to the goal.
+    client.sponsor_event(&sponsor, &event_id, &goal);
+    assert_eq!(client.get_balance(&event_id), goal);
+
+    // Any further contribution is rejected, so the balance stays at the goal.
+    let over = client.try_sponsor_event(&sponsor, &event_id, &1_i128);
+    assert_eq!(over.err(), Some(Ok(Error::FundingGoalExceeded)));
+    assert_eq!(client.get_balance(&event_id), goal);
+    assert!(goal - client.get_balance(&event_id) >= 0);
     let event_id = create_test_event(&env, &client, &organizer);
 
     let result = client.try_update_tier(
