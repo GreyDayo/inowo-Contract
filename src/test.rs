@@ -4091,6 +4091,92 @@ fn test_cross_organizer_isolation_for_event_scoped_admin_functions() {
     assert_eq!(client.get_event(&event_a).status, EventStatus::Active);
 }
 
+#[test]
+fn test_cancel_event_emits_event_cancelled_with_exact_balance() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_, token_admin, contract_id, client) = setup(&env);
+    let organizer = Address::generate(&env);
+    let sponsor = Address::generate(&env);
+    token_admin.mint(&sponsor, &100_000_000_i128);
+    let event_id = create_test_event(&env, &client, &organizer);
+
+    client.sponsor_event(&sponsor, &event_id, &75_000_000_i128);
+    client.cancel_event(&organizer, &event_id);
+
+    assert_eq!(
+        env.events().all().filter_by_contract(&contract_id),
+        [EventCancelled {
+            event_id,
+            balance: 75_000_000,
+        }
+        .to_xdr(&env, &contract_id)]
+    );
+}
+
+#[test]
+fn test_end_event_emits_event_ended_with_exact_balance() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_, token_admin, contract_id, client) = setup(&env);
+    let organizer = Address::generate(&env);
+    let sponsor = Address::generate(&env);
+    token_admin.mint(&sponsor, &100_000_000_i128);
+    let event_id = create_test_event(&env, &client, &organizer);
+
+    client.sponsor_event(&sponsor, &event_id, &60_000_000_i128);
+    client.end_event(&organizer, &event_id);
+
+    assert_eq!(
+        env.events().all().filter_by_contract(&contract_id),
+        [EventEnded {
+            event_id,
+            balance: 60_000_000,
+        }
+        .to_xdr(&env, &contract_id)]
+    );
+}
+
+#[test]
+fn test_expire_event_emits_event_expired_with_exact_balance() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_, token_admin, contract_id, client) = setup(&env);
+    let organizer = Address::generate(&env);
+    let sponsor = Address::generate(&env);
+    token_admin.mint(&sponsor, &100_000_000_i128);
+    let event_id = create_test_event(&env, &client, &organizer);
+
+    client.sponsor_event(&sponsor, &event_id, &45_000_000_i128);
+    env.ledger().with_mut(|l| l.timestamp = 1_700_000_001);
+    client.expire_event(&event_id);
+
+    assert_eq!(
+        env.events().all().filter_by_contract(&contract_id),
+        [EventExpired {
+            event_id,
+            balance: 45_000_000,
+        }
+        .to_xdr(&env, &contract_id)]
+    );
+}
+
+#[test]
+fn test_two_events_balances_stay_isolated_when_only_one_is_sponsored() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_, token_admin, _contract_id, client) = setup(&env);
+    let organizer = Address::generate(&env);
+    let sponsor = Address::generate(&env);
+    token_admin.mint(&sponsor, &100_000_000_i128);
+
+    let event_a = create_test_event(&env, &client, &organizer);
+    let event_b = create_test_event(&env, &client, &organizer);
+
+    client.sponsor_event(&sponsor, &event_a, &50_000_000_i128);
+
+    assert_eq!(client.get_balance(&event_a), 50_000_000_i128);
+    assert_eq!(client.get_balance(&event_b), 0_i128);
 /// Regression test (#88): verifies `[profile.release]` `overflow-checks = true`
 /// traps on i128 overflow rather than silently wrapping.
 #[test]
