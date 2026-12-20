@@ -1611,6 +1611,12 @@ impl InowoContract {
             .ok_or(Error::BudgetLineNotFound)
     }
 
+    /// Returns how much of a budget line remains unreleased (`amount - released`).
+    pub fn get_budget_line_remaining(env: Env, event_id: u32, line_id: u32) -> Result<i128, Error> {
+        let line = Self::get_budget_line(env, event_id, line_id)?;
+        Ok(line.amount - line.released)
+    }
+
     /// Returns the number of budget lines published for an event.
     pub fn budget_line_count(env: Env, event_id: u32) -> Result<u32, Error> {
         require_event_exists(&env, event_id)?;
