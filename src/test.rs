@@ -4668,3 +4668,25 @@ fn test_event_without_budget_lines_can_end_but_release_funds_fails() {
     assert_eq!(result.err(), Some(Ok(Error::BudgetLineNotFound)));
     assert_eq!(client.get_balance(&event_id), 400_000_000);
 }
+
+#[test]
+fn test_update_tier_rejects_index_equal_to_tier_count() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let (_, _, _, client) = setup(&env);
+    let organizer = Address::generate(&env);
+    let event_id = create_test_event(&env, &client, &organizer);
+    let count = client.tier_count(&event_id);
+
+    let result = client.try_update_tier(
+        &organizer,
+        &event_id,
+        &count,
+        &String::from_str(&env, "Ghost"),
+        &10_000_000_i128,
+        &10,
+    );
+    assert_eq!(result.err(), Some(Ok(Error::InvalidTier)));
+    assert_eq!(client.tier_count(&event_id), count);
+}
