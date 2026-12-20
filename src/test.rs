@@ -4654,6 +4654,7 @@ fn test_organizer_stats_storage_extends_ttl_after_money_moving_calls() {
 
 #[test]
 fn test_add_tier_appears_after_original_tiers_in_order() {
+fn test_update_tier_rejects_zero_supply_cap() {
     let env = Env::default();
     env.mock_all_auths();
 
@@ -4701,4 +4702,39 @@ fn test_remaining_funding_goal_can_never_go_negative() {
     assert_eq!(over.err(), Some(Ok(Error::FundingGoalExceeded)));
     assert_eq!(client.get_balance(&event_id), goal);
     assert!(goal - client.get_balance(&event_id) >= 0);
+    let event_id = create_test_event(&env, &client, &organizer);
+
+    let result = client.try_update_tier(
+        &organizer,
+        &event_id,
+        &0,
+        &String::from_str(&env, "General"),
+        &10_000_000_i128,
+        &0,
+    );
+    assert_eq!(result.err(), Some(Ok(Error::InvalidSupplyCap)));
+
+    // The rejected update leaves the tier untouched.
+    let tier = client.get_tiers(&event_id).get(0).unwrap();
+    assert_eq!(tier.supply_cap, 100);
+}
+
+#[test]
+fn test_update_tier_price_decrease_and_increase_both_persist() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let (_, _, _, client) = setup(&env);
+    let organizer = Address::generate(&env);
+    let event_id = create_test_event(&env, &client, &organizer);
+    let name = String::from_str(&env, "General");
+
+    client.update_tier(&organizer, &event_id, &0, &name, &5_000_000_i128, &100);
+    assert_eq!(client.get_tiers(&event_id).get(0).unwrap().price, 5_000_000);
+
+    client.update_tier(&organizer, &event_id, &0, &name, &25_000_000_i128, &100);
+    assert_eq!(client.get_tiers(&event_id).get(0).unwrap().price, 25_000_000);
+
+    // The other tier is not affected by either update.
+    assert_eq!(client.get_tiers(&event_id).get(1).unwrap().price, 50_000_000);
 }
