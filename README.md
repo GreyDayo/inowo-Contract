@@ -135,6 +135,14 @@ The compiled contract is at `target/wasm32v1-none/release/inowo_contract.wasm`.
 cargo test
 ```
 
+#### Running a single test
+
+```bash
+cargo test <test_name>
+```
+
+For example, `cargo test test_update_tier_corrects_name_price_and_supply_cap`. Any substring of a test name also works and runs every matching test.
+
 ### Deploy to testnet
 
 ```bash
