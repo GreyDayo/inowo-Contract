@@ -1,5 +1,9 @@
 # Inowo
 
+[![CI](https://github.com/inowo-labs/inowo-Contract/actions/workflows/ci.yml/badge.svg)](https://github.com/inowo-labs/inowo-Contract/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
+[![Stellar Testnet](https://img.shields.io/badge/Stellar-Testnet-7D00FF.svg)](https://developers.stellar.org/docs/networks)
+
 > Sponsorship escrow and accountable event budgets on Stellar.
 
 Inowo is a Soroban smart contract that holds event funding in escrow and releases it by rules everyone can see. Sponsors know where their money is going before they pay. Workers and vendors are paid on time. If an event falls through, everyone is refunded.
