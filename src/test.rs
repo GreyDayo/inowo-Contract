@@ -4090,3 +4090,78 @@ fn test_cross_organizer_isolation_for_event_scoped_admin_functions() {
     assert_eq!(client.get_balance(&event_b), 0);
     assert_eq!(client.get_event(&event_a).status, EventStatus::Active);
 }
+
+/// Regression test (#88): verifies `[profile.release]` `overflow-checks = true`
+/// traps on i128 overflow rather than silently wrapping.
+#[test]
+#[should_panic]
+fn test_i128_addition_overflow_traps_not_wraps() {
+    let a = i128::MAX;
+    let b = 1_i128;
+    let _sum = core::hint::black_box(a) + core::hint::black_box(b);
+}
+
+#[test]
+fn test_cancelled_event_get_event_balance_updates_after_refund() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_token_addr, token_admin, _contract_id, client) = setup(&env);
+    let organizer = Address::generate(&env);
+    let buyer1 = Address::generate(&env);
+    let buyer2 = Address::generate(&env);
+
+    token_admin.mint(&buyer1, &50_000_000_i128);
+    token_admin.mint(&buyer2, &50_000_000_i128);
+
+    let event_id = create_test_event(&env, &client, &organizer);
+    let ticket1 = client.buy_ticket(&buyer1, &event_id, &0);
+    let _ticket2 = client.buy_ticket(&buyer2, &event_id, &0);
+
+    client.cancel_event(&organizer, &event_id);
+    assert_eq!(client.get_event(&event_id).balance, 20_000_000_i128);
+
+    client.refund_ticket(&buyer1, &event_id, &ticket1);
+    assert_eq!(client.get_event(&event_id).balance, 10_000_000_i128);
+}
+
+#[test]
+fn test_create_event_rejects_empty_tiers_vector() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_token_addr, _token_admin, _contract_id, client) = setup(&env);
+    let organizer = Address::generate(&env);
+    let empty_tiers: Vec<TierInput> = Vec::new(&env);
+
+    let res = client.try_create_event(
+        &organizer,
+        &String::from_str(&env, "Empty Tiers Event"),
+        &String::from_str(&env, "Should fail"),
+        &String::from_str(&env, "Online"),
+        &1_750_000_000_u64,
+        &100_000_000_i128,
+        &1_700_000_000_u64,
+        &empty_tiers,
+    );
+    assert_eq!(res.err(), Some(Ok(Error::NoTiers)));
+}
+
+#[test]
+fn test_create_event_rejects_date_before_funding_deadline() {
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().with_mut(|l| l.timestamp = 1_600_000_000);
+    let (_token_addr, _token_admin, _contract_id, client) = setup(&env);
+    let organizer = Address::generate(&env);
+
+    let res = client.try_create_event(
+        &organizer,
+        &String::from_str(&env, "Bad Dates Event"),
+        &String::from_str(&env, "Date before deadline"),
+        &String::from_str(&env, "Online"),
+        &1_650_000_000_u64, // date_unix earlier than funding_deadline
+        &100_000_000_i128,
+        &1_700_000_000_u64, // funding_deadline
+        &default_tiers(&env),
+    );
+    assert_eq!(res.err(), Some(Ok(Error::InvalidFundingDeadline)));
+}
