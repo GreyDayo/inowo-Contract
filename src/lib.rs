@@ -1,5 +1,8 @@
 #![no_std]
 
+mod budget;
+
+use budget::load_budgeted_total;
 use soroban_sdk::{
     contract, contracterror, contractevent, contractimpl, contracttype,
     token::Client as TokenClient, Address, BytesN, Env, IntoVal, String, Val, Vec,
@@ -548,15 +551,23 @@ fn load_total_released(env: &Env, event_id: u32) -> i128 {
         .unwrap_or(0)
 }
 
-fn load_budgeted_total(env: &Env, event_id: u32) -> i128 {
-    env.storage()
-        .persistent()
-        .get(&DataKey::BudgetedTotal(event_id))
-        .unwrap_or(0)
-}
-
 fn pay_out(env: &Env, to: &Address, amount: i128) -> Result<(), Error> {
     TokenClient::new(env, &load_token(env)?).transfer(&env.current_contract_address(), to, &amount);
+    Ok(())
+}
+
+// Skipped clippy::pedantic: keeping `&Address` matches Soroban SDK conventions across helpers.
+fn require_organizer(event: &Event, organizer: &Address) -> Result<(), Error> {
+    if event.organizer != *organizer {
+        return Err(Error::NotOrganizer);
+    }
+    Ok(())
+}
+
+fn require_active(event: &Event) -> Result<(), Error> {
+    if event.status != EventStatus::Active {
+        return Err(Error::EventNotActive);
+    }
     Ok(())
 }
 
@@ -675,9 +686,7 @@ impl InowoContract {
         buyer.require_auth();
 
         let mut event = load_event(&env, event_id)?;
-        if event.status != EventStatus::Active {
-            return Err(Error::EventNotActive);
-        }
+        require_active(&event)?;
 
         let mut tiers = load_tiers(&env, event_id)?;
         let mut tier = tiers.get(tier_index).ok_or(Error::InvalidTier)?;
@@ -755,12 +764,8 @@ impl InowoContract {
         organizer.require_auth();
 
         let event = load_event(&env, event_id)?;
-        if event.organizer != organizer {
-            return Err(Error::NotOrganizer);
-        }
-        if event.status != EventStatus::Active {
-            return Err(Error::EventNotActive);
-        }
+        require_organizer(&event, &organizer)?;
+        require_active(&event)?;
         if event.balance > 0 {
             return Err(Error::TiersLocked);
         }
@@ -808,12 +813,8 @@ impl InowoContract {
         organizer.require_auth();
 
         let event = load_event(&env, event_id)?;
-        if event.organizer != organizer {
-            return Err(Error::NotOrganizer);
-        }
-        if event.status != EventStatus::Active {
-            return Err(Error::EventNotActive);
-        }
+        require_organizer(&event, &organizer)?;
+        require_active(&event)?;
         if price <= 0 {
             return Err(Error::InvalidTierPrice);
         }
@@ -856,12 +857,8 @@ impl InowoContract {
         organizer.require_auth();
 
         let mut event = load_event(&env, event_id)?;
-        if event.organizer != organizer {
-            return Err(Error::NotOrganizer);
-        }
-        if event.status != EventStatus::Active {
-            return Err(Error::EventNotActive);
-        }
+        require_organizer(&event, &organizer)?;
+        require_active(&event)?;
         if event.balance > 0 {
             return Err(Error::EventDetailsLocked);
         }
@@ -891,9 +888,7 @@ impl InowoContract {
         from.require_auth();
 
         let event = load_event(&env, event_id)?;
-        if event.status != EventStatus::Active {
-            return Err(Error::EventNotActive);
-        }
+        require_active(&event)?;
 
         let mut ticket = load_ticket(&env, event_id, ticket_id)?;
         if ticket.owner != from {
@@ -930,9 +925,7 @@ impl InowoContract {
         organizer.require_auth();
 
         let event = load_event(&env, event_id)?;
-        if event.organizer != organizer {
-            return Err(Error::NotOrganizer);
-        }
+        require_organizer(&event, &organizer)?;
         if event.status == EventStatus::Cancelled {
             return Err(Error::EventNotActive);
         }
@@ -968,9 +961,7 @@ impl InowoContract {
         }
 
         let mut event = load_event(&env, event_id)?;
-        if event.status != EventStatus::Active {
-            return Err(Error::EventNotActive);
-        }
+        require_active(&event)?;
         if event.balance + amount > event.funding_goal {
             return Err(Error::FundingGoalExceeded);
         }
@@ -1021,12 +1012,8 @@ impl InowoContract {
         organizer.require_auth();
 
         let mut event = load_event(&env, event_id)?;
-        if event.organizer != organizer {
-            return Err(Error::NotOrganizer);
-        }
-        if event.status != EventStatus::Active {
-            return Err(Error::EventNotActive);
-        }
+        require_organizer(&event, &organizer)?;
+        require_active(&event)?;
 
         event.status = EventStatus::Ended;
         save(&env, &DataKey::Event(event_id), &event);
@@ -1051,12 +1038,8 @@ impl InowoContract {
         organizer.require_auth();
 
         let mut event = load_event(&env, event_id)?;
-        if event.organizer != organizer {
-            return Err(Error::NotOrganizer);
-        }
-        if event.status != EventStatus::Active {
-            return Err(Error::EventNotActive);
-        }
+        require_organizer(&event, &organizer)?;
+        require_active(&event)?;
 
         event.status = EventStatus::Cancelled;
         save(&env, &DataKey::Event(event_id), &event);
@@ -1080,9 +1063,7 @@ impl InowoContract {
     /// be refunded or released while an event is `Active`.
     pub fn expire_event(env: Env, event_id: u32) -> Result<(), Error> {
         let mut event = load_event(&env, event_id)?;
-        if event.status != EventStatus::Active {
-            return Err(Error::EventNotActive);
-        }
+        require_active(&event)?;
         if env.ledger().timestamp() <= event.funding_deadline {
             return Err(Error::FundingDeadlineNotPassed);
         }
@@ -1207,12 +1188,8 @@ impl InowoContract {
         organizer.require_auth();
 
         let event = load_event(&env, event_id)?;
-        if event.organizer != organizer {
-            return Err(Error::NotOrganizer);
-        }
-        if event.status != EventStatus::Active {
-            return Err(Error::EventNotActive);
-        }
+        require_organizer(&event, &organizer)?;
+        require_active(&event)?;
         if event.balance > 0 {
             return Err(Error::BudgetLocked);
         }
@@ -1271,12 +1248,8 @@ impl InowoContract {
         organizer.require_auth();
 
         let event = load_event(&env, event_id)?;
-        if event.organizer != organizer {
-            return Err(Error::NotOrganizer);
-        }
-        if event.status != EventStatus::Active {
-            return Err(Error::EventNotActive);
-        }
+        require_organizer(&event, &organizer)?;
+        require_active(&event)?;
         if event.balance > 0 {
             return Err(Error::BudgetLocked);
         }
@@ -1320,9 +1293,7 @@ impl InowoContract {
         organizer.require_auth();
 
         let mut event = load_event(&env, event_id)?;
-        if event.organizer != organizer {
-            return Err(Error::NotOrganizer);
-        }
+        require_organizer(&event, &organizer)?;
         if event.status != EventStatus::Ended {
             return Err(Error::EventNotEnded);
         }
@@ -1399,9 +1370,7 @@ impl InowoContract {
         organizer.require_auth();
 
         let event = load_event(&env, event_id)?;
-        if event.organizer != organizer {
-            return Err(Error::NotOrganizer);
-        }
+        require_organizer(&event, &organizer)?;
         if let Some(uri) = &receipt_uri {
             if uri.len() > MAX_RECEIPT_URI_LEN {
                 return Err(Error::InvalidReceiptUri);
@@ -1609,6 +1578,12 @@ impl InowoContract {
             .persistent()
             .get(&DataKey::BudgetLine(event_id, line_id))
             .ok_or(Error::BudgetLineNotFound)
+    }
+
+    /// Returns how much of a budget line remains unreleased (`amount - released`).
+    pub fn get_budget_line_remaining(env: Env, event_id: u32, line_id: u32) -> Result<i128, Error> {
+        let line = Self::get_budget_line(env, event_id, line_id)?;
+        Ok(line.amount - line.released)
     }
 
     /// Returns the number of budget lines published for an event.
