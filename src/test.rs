@@ -4092,6 +4092,31 @@ fn test_cross_organizer_isolation_for_event_scoped_admin_functions() {
 }
 
 #[test]
+fn test_release_funds_rejects_exact_zero_amount() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_, token_admin, _, client) = setup(&env);
+    let organizer = Address::generate(&env);
+    let sponsor = Address::generate(&env);
+    let recipient = Address::generate(&env);
+    token_admin.mint(&sponsor, &100_000_000_i128);
+
+    let event_id = create_test_event(&env, &client, &organizer);
+    let line_id = client.add_budget_line(
+        &organizer,
+        &event_id,
+        &recipient,
+        &50_000_000_i128,
+        &String::from_str(&env, "Venue"),
+    );
+    client.sponsor_event(&sponsor, &event_id, &50_000_000_i128);
+    client.end_event(&organizer, &event_id);
+
+    assert_eq!(
+        client
+            .try_release_funds(&organizer, &event_id, &line_id, &0_i128)
+            .err(),
+        Some(Ok(Error::InvalidAmount))
 fn test_cancel_event_emits_event_cancelled_with_exact_balance() {
     let env = Env::default();
     env.mock_all_auths();
@@ -4115,6 +4140,31 @@ fn test_cancel_event_emits_event_cancelled_with_exact_balance() {
 }
 
 #[test]
+fn test_release_funds_fails_with_insufficient_funds_when_line_has_room() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_, token_admin, _, client) = setup(&env);
+    let organizer = Address::generate(&env);
+    let sponsor = Address::generate(&env);
+    let recipient = Address::generate(&env);
+    token_admin.mint(&sponsor, &100_000_000_i128);
+
+    let event_id = create_test_event(&env, &client, &organizer);
+    let line_id = client.add_budget_line(
+        &organizer,
+        &event_id,
+        &recipient,
+        &100_000_000_i128,
+        &String::from_str(&env, "Production"),
+    );
+    client.sponsor_event(&sponsor, &event_id, &30_000_000_i128);
+    client.end_event(&organizer, &event_id);
+
+    assert_eq!(
+        client
+            .try_release_funds(&organizer, &event_id, &line_id, &50_000_000_i128)
+            .err(),
+        Some(Ok(Error::InsufficientFunds))
 fn test_end_event_emits_event_ended_with_exact_balance() {
     let env = Env::default();
     env.mock_all_auths();
@@ -4138,6 +4188,16 @@ fn test_end_event_emits_event_ended_with_exact_balance() {
 }
 
 #[test]
+fn test_get_budget_line_fails_for_out_of_range_line_id() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_, _, _, client) = setup(&env);
+    let organizer = Address::generate(&env);
+    let event_id = create_test_event(&env, &client, &organizer);
+
+    assert_eq!(
+        client.try_get_budget_line(&event_id, &99_u32).err(),
+        Some(Ok(Error::BudgetLineNotFound))
 fn test_expire_event_emits_event_expired_with_exact_balance() {
     let env = Env::default();
     env.mock_all_auths();
@@ -4162,6 +4222,17 @@ fn test_expire_event_emits_event_expired_with_exact_balance() {
 }
 
 #[test]
+fn test_get_payout_fails_for_out_of_range_payout_id() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_, _, _, client) = setup(&env);
+    let organizer = Address::generate(&env);
+    let event_id = create_test_event(&env, &client, &organizer);
+
+    assert_eq!(
+        client.try_get_payout(&event_id, &99_u32).err(),
+        Some(Ok(Error::PayoutNotFound))
+    );
 fn test_two_events_balances_stay_isolated_when_only_one_is_sponsored() {
     let env = Env::default();
     env.mock_all_auths();
