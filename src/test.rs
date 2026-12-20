@@ -4651,3 +4651,27 @@ fn test_organizer_stats_storage_extends_ttl_after_money_moving_calls() {
         assert_organizer_stats_ttl_extended(&env, &contract_id, &organizer);
     }
 }
+
+#[test]
+fn test_update_tier_rejects_zero_supply_cap() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let (_, _, _, client) = setup(&env);
+    let organizer = Address::generate(&env);
+    let event_id = create_test_event(&env, &client, &organizer);
+
+    let result = client.try_update_tier(
+        &organizer,
+        &event_id,
+        &0,
+        &String::from_str(&env, "General"),
+        &10_000_000_i128,
+        &0,
+    );
+    assert_eq!(result.err(), Some(Ok(Error::InvalidSupplyCap)));
+
+    // The rejected update leaves the tier untouched.
+    let tier = client.get_tiers(&event_id).get(0).unwrap();
+    assert_eq!(tier.supply_cap, 100);
+}
