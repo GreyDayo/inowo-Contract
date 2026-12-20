@@ -4671,6 +4671,8 @@ fn test_event_without_budget_lines_can_end_but_release_funds_fails() {
 
 #[test]
 fn test_update_tier_rejects_index_equal_to_tier_count() {
+fn test_add_tier_appears_after_original_tiers_in_order() {
+fn test_update_tier_rejects_zero_supply_cap() {
     let env = Env::default();
     env.mock_all_auths();
 
@@ -4727,6 +4729,67 @@ fn test_budget_line_purpose_limit_counts_bytes_not_characters() {
 
 #[test]
 fn test_add_tier_twenty_tiers_all_returned() {
+    // default_tiers has 2 tiers (General + VIP).
+    let event_id = create_test_event(&env, &client, &organizer);
+
+    client.add_tier(
+        &organizer,
+        &event_id,
+        &String::from_str(&env, "Early Bird"),
+        &5_000_000_i128,
+        &10,
+    );
+
+    let tiers = client.get_tiers(&event_id);
+    assert_eq!(tiers.len(), 3);
+    assert_eq!(tiers.get(0).unwrap().name, String::from_str(&env, "General"));
+    assert_eq!(tiers.get(1).unwrap().name, String::from_str(&env, "VIP"));
+    assert_eq!(tiers.get(2).unwrap().name, String::from_str(&env, "Early Bird"));
+}
+
+#[test]
+fn test_remaining_funding_goal_can_never_go_negative() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    // `get_remaining_funding_goal` is tracked in a separate issue. Until it
+    // lands, this pins the invariant it relies on to clamp at zero:
+    // `balance` can never exceed `funding_goal`, so `goal - balance >= 0`.
+    let (_, token_admin, _, client) = setup(&env);
+    let sponsor = Address::generate(&env);
+    token_admin.mint(&sponsor, &1_000_000_000_i128);
+    let organizer = Address::generate(&env);
+    let event_id = create_test_event(&env, &client, &organizer);
+    let goal = client.get_event(&event_id).funding_goal;
+
+    // Fund exactly to the goal.
+    client.sponsor_event(&sponsor, &event_id, &goal);
+    assert_eq!(client.get_balance(&event_id), goal);
+
+    // Any further contribution is rejected, so the balance stays at the goal.
+    let over = client.try_sponsor_event(&sponsor, &event_id, &1_i128);
+    assert_eq!(over.err(), Some(Ok(Error::FundingGoalExceeded)));
+    assert_eq!(client.get_balance(&event_id), goal);
+    assert!(goal - client.get_balance(&event_id) >= 0);
+    let event_id = create_test_event(&env, &client, &organizer);
+
+    let result = client.try_update_tier(
+        &organizer,
+        &event_id,
+        &0,
+        &String::from_str(&env, "General"),
+        &10_000_000_i128,
+        &0,
+    );
+    assert_eq!(result.err(), Some(Ok(Error::InvalidSupplyCap)));
+
+    // The rejected update leaves the tier untouched.
+    let tier = client.get_tiers(&event_id).get(0).unwrap();
+    assert_eq!(tier.supply_cap, 100);
+}
+
+#[test]
+fn test_update_tier_price_decrease_and_increase_both_persist() {
     let env = Env::default();
     env.mock_all_auths();
 
@@ -4750,4 +4813,15 @@ fn test_add_tier_twenty_tiers_all_returned() {
     let tiers = client.get_tiers(&event_id);
     assert_eq!(tiers.len(), 20);
     assert_eq!(tiers.get(19).unwrap().price, 10_000_017);
+    let event_id = create_test_event(&env, &client, &organizer);
+    let name = String::from_str(&env, "General");
+
+    client.update_tier(&organizer, &event_id, &0, &name, &5_000_000_i128, &100);
+    assert_eq!(client.get_tiers(&event_id).get(0).unwrap().price, 5_000_000);
+
+    client.update_tier(&organizer, &event_id, &0, &name, &25_000_000_i128, &100);
+    assert_eq!(client.get_tiers(&event_id).get(0).unwrap().price, 25_000_000);
+
+    // The other tier is not affected by either update.
+    assert_eq!(client.get_tiers(&event_id).get(1).unwrap().price, 50_000_000);
 }

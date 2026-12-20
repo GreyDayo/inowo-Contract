@@ -1,5 +1,9 @@
 # Inowo
 
+[![CI](https://github.com/inowo-labs/inowo-Contract/actions/workflows/ci.yml/badge.svg)](https://github.com/inowo-labs/inowo-Contract/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
+[![Stellar Testnet](https://img.shields.io/badge/Stellar-Testnet-7D00FF.svg)](https://developers.stellar.org/docs/networks)
+
 > Sponsorship escrow and accountable event budgets on Stellar.
 
 Inowo is a Soroban smart contract that holds event funding in escrow and releases it by rules everyone can see. Sponsors know where their money is going before they pay. Workers and vendors are paid on time. If an event falls through, everyone is refunded.
@@ -130,6 +134,14 @@ The compiled contract is at `target/wasm32v1-none/release/inowo_contract.wasm`.
 ```bash
 cargo test
 ```
+
+#### Running a single test
+
+```bash
+cargo test <test_name>
+```
+
+For example, `cargo test test_update_tier_corrects_name_price_and_supply_cap`. Any substring of a test name also works and runs every matching test.
 
 ### Deploy to testnet
 
@@ -272,44 +284,44 @@ Compare the hex digest to `get_payout(event_id, payout_id).receipt_hash`. If `re
 
 Every function that can fail returns a typed error. On-chain, clients receive it as `Error(Contract, #<code>)`. Codes are stable and never reused.
 
-| Code | Error | Returned when |
-|------|-------|---------------|
-| 1 | `AlreadyInitialized` | Reserved — setup happens in the constructor, which cannot run twice |
-| 2 | `NotInitialized` | No token is configured (cannot occur on a correctly deployed contract) |
-| 3 | `EventNotFound` | No event exists with the given ID |
-| 4 | `TicketNotFound` | No ticket exists with the given ID for the event |
-| 5 | `NotOrganizer` | The caller is not the event's organizer |
-| 6 | `EventNotActive` | The event has ended or been cancelled |
-| 7 | `NoTiers` | `create_event` was called with no ticket tiers |
-| 8 | `InvalidFundingGoal` | The funding goal is zero or negative |
-| 9 | `InvalidTierPrice` | A tier price is zero or negative |
-| 10 | `InvalidSupplyCap` | A tier supply cap is zero |
-| 11 | `InvalidTier` | The tier index is out of range |
-| 12 | `TierSoldOut` | The tier has no tickets left |
-| 13 | `AlreadyRedeemed` | The ticket has already been checked in |
-| 14 | `InvalidAmount` | A sponsorship amount is zero or negative |
-| 15 | `EventNotCancelled` | A refund was requested for an event that is not cancelled |
-| 16 | `NotTicketOwner` | The caller does not own the ticket |
-| 17 | `AlreadyRefunded` | The ticket has already been refunded |
-| 18 | `NothingToRefund` | The caller has no unrefunded sponsorship for the event |
-| 19 | `EventNotEnded` | Funds can only be released after the event has ended |
-| 20 | `InsufficientFunds` | The release amount exceeds the event's escrowed balance |
-| 21 | `InvalidMemo` | The payout memo is empty or longer than 200 bytes |
-| 22 | `PayoutNotFound` | No payout exists with the given ID for the event |
-| 23 | `TransferToSelf` | A ticket cannot be transferred to its current owner |
-| 24 | `ReceiptAlreadyAttached` | The payout already has a receipt hash attached |
-| 25 | `InvalidReceiptUri` | The receipt URI is longer than 200 bytes |
-| 26 | `InvalidFundingDeadline` | The funding deadline isn't in the future, or is after the event date |
-| 27 | `FundingDeadlineNotPassed` | `expire_event` was called before the funding deadline passed |
-| 28 | `FundingGoalReached` | `expire_event` was called on an event that already met its funding goal |
-| 29 | `BudgetLocked` | `add_budget_line` was called after the event's first sponsorship or ticket sale |
-| 30 | `BudgetLineNotFound` | No budget line exists with the given ID for the event |
-| 31 | `BudgetLineExceeded` | The release would push the line's total past its budgeted amount |
-| 32 | `BudgetExceedsGoal` | This budget line would push the event's total published budget past its funding goal |
-| 33 | `TierLocked` | `update_tier` was called on a tier that already has a sale |
-| 34 | `FundingGoalExceeded` | A sponsorship or ticket sale would push the event's balance past its funding goal |
-| 35 | `EventDetailsLocked` | `update_event_details` was called after the event's first sponsorship or ticket sale |
-| 36 | `TiersLocked` | `add_tier` was called after the event's first sponsorship or ticket sale |
+| Code | Error | Returned when | Raised by |
+|------|-------|---------------|-----------|
+| 1 | `AlreadyInitialized` | Reserved — setup happens in the constructor, which cannot run twice | none (reserved) |
+| 2 | `NotInitialized` | No token is configured (cannot occur on a correctly deployed contract) | any function that moves tokens |
+| 3 | `EventNotFound` | No event exists with the given ID | any function taking an `event_id` |
+| 4 | `TicketNotFound` | No ticket exists with the given ID for the event | `get_ticket`, `redeem_ticket`, `refund_ticket`, `transfer_ticket` |
+| 5 | `NotOrganizer` | The caller is not the event's organizer | `add_tier`, `update_tier`, `update_event_details`, `redeem_ticket`, `end_event`, `cancel_event`, `add_budget_line`, `remove_budget_line`, `release_funds`, `attach_receipt` |
+| 6 | `EventNotActive` | The event has ended or been cancelled | `buy_ticket`, `sponsor_event`, `add_tier`, `update_tier`, `update_event_details`, `transfer_ticket`, `end_event`, `cancel_event`, `expire_event`, `add_budget_line`, `remove_budget_line`, `redeem_ticket` |
+| 7 | `NoTiers` | `create_event` was called with no ticket tiers | `create_event` |
+| 8 | `InvalidFundingGoal` | The funding goal is zero or negative | `create_event` |
+| 9 | `InvalidTierPrice` | A tier price is zero or negative | `create_event`, `add_tier`, `update_tier` |
+| 10 | `InvalidSupplyCap` | A tier supply cap is zero | `create_event`, `add_tier`, `update_tier` |
+| 11 | `InvalidTier` | The tier index is out of range | `buy_ticket`, `update_tier` |
+| 12 | `TierSoldOut` | The tier has no tickets left | `buy_ticket` |
+| 13 | `AlreadyRedeemed` | The ticket has already been checked in | `redeem_ticket`, `transfer_ticket` |
+| 14 | `InvalidAmount` | A sponsorship amount is zero or negative | `sponsor_event`, `add_budget_line`, `release_funds` |
+| 15 | `EventNotCancelled` | A refund was requested for an event that is not cancelled | `refund_ticket`, `refund_sponsorship` |
+| 16 | `NotTicketOwner` | The caller does not own the ticket | `refund_ticket`, `transfer_ticket` |
+| 17 | `AlreadyRefunded` | The ticket has already been refunded | `refund_ticket` |
+| 18 | `NothingToRefund` | The caller has no unrefunded sponsorship for the event | `refund_sponsorship` |
+| 19 | `EventNotEnded` | Funds can only be released after the event has ended | `release_funds` |
+| 20 | `InsufficientFunds` | The release amount exceeds the event's escrowed balance | `release_funds` |
+| 21 | `InvalidMemo` | The payout memo is empty or longer than 200 bytes | `add_budget_line` |
+| 22 | `PayoutNotFound` | No payout exists with the given ID for the event | `get_payout`, `attach_receipt` |
+| 23 | `TransferToSelf` | A ticket cannot be transferred to its current owner | `transfer_ticket` |
+| 24 | `ReceiptAlreadyAttached` | The payout already has a receipt hash attached | `attach_receipt` |
+| 25 | `InvalidReceiptUri` | The receipt URI is longer than 200 bytes | `attach_receipt` |
+| 26 | `InvalidFundingDeadline` | The funding deadline isn't in the future, or is after the event date | `create_event` |
+| 27 | `FundingDeadlineNotPassed` | `expire_event` was called before the funding deadline passed | `expire_event` |
+| 28 | `FundingGoalReached` | `expire_event` was called on an event that already met its funding goal | `expire_event` |
+| 29 | `BudgetLocked` | `add_budget_line` was called after the event's first sponsorship or ticket sale | `add_budget_line`, `remove_budget_line` |
+| 30 | `BudgetLineNotFound` | No budget line exists with the given ID for the event | `get_budget_line`, `remove_budget_line`, `release_funds` |
+| 31 | `BudgetLineExceeded` | The release would push the line's total past its budgeted amount | `release_funds` |
+| 32 | `BudgetExceedsGoal` | This budget line would push the event's total published budget past its funding goal | `add_budget_line` |
+| 33 | `TierLocked` | `update_tier` was called on a tier that already has a sale | `update_tier` |
+| 34 | `FundingGoalExceeded` | A sponsorship or ticket sale would push the event's balance past its funding goal | `sponsor_event`, `buy_ticket` |
+| 35 | `EventDetailsLocked` | `update_event_details` was called after the event's first sponsorship or ticket sale | `update_event_details` |
+| 36 | `TiersLocked` | `add_tier` was called after the event's first sponsorship or ticket sale | `add_tier` |
 
 ## Contributing
 
