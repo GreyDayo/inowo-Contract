@@ -4724,3 +4724,30 @@ fn test_budget_line_purpose_limit_counts_bytes_not_characters() {
     assert_eq!(result.err(), Some(Ok(Error::InvalidMemo)));
     assert_eq!(client.budget_line_count(&event_id), 2);
 }
+
+#[test]
+fn test_add_tier_twenty_tiers_all_returned() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let (_, _, _, client) = setup(&env);
+    let organizer = Address::generate(&env);
+    // default_tiers has 2 tiers; add 18 more for a total of 20.
+    let event_id = create_test_event(&env, &client, &organizer);
+
+    for i in 0..18_u32 {
+        let index = client.add_tier(
+            &organizer,
+            &event_id,
+            &String::from_str(&env, "Extra"),
+            &(10_000_000_i128 + i as i128),
+            &10,
+        );
+        assert_eq!(index, 2 + i);
+    }
+
+    assert_eq!(client.tier_count(&event_id), 20);
+    let tiers = client.get_tiers(&event_id);
+    assert_eq!(tiers.len(), 20);
+    assert_eq!(tiers.get(19).unwrap().price, 10_000_017);
+}
