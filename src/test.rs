@@ -4091,6 +4091,40 @@ fn test_cross_organizer_isolation_for_event_scoped_admin_functions() {
     assert_eq!(client.get_event(&event_a).status, EventStatus::Active);
 }
 
+#[test]
+fn test_add_budget_line_rejects_purpose_one_byte_over_max_memo_len() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_, _, _, client) = setup(&env);
+    let organizer = Address::generate(&env);
+    let recipient = Address::generate(&env);
+    let event_id = create_test_event(&env, &client, &organizer);
+    let purpose = "a".repeat((MAX_MEMO_LEN + 1) as usize);
+
+    assert_eq!(
+        client
+            .try_add_budget_line(
+                &organizer,
+                &event_id,
+                &recipient,
+                &10_000_000_i128,
+                &String::from_str(&env, &purpose),
+            )
+            .err(),
+        Some(Ok(Error::InvalidMemo))
+    );
+}
+
+#[test]
+fn test_add_budget_line_accepts_purpose_at_exact_max_memo_len() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_, _, _, client) = setup(&env);
+    let organizer = Address::generate(&env);
+    let recipient = Address::generate(&env);
+    let event_id = create_test_event(&env, &client, &organizer);
+    let purpose = "a".repeat(MAX_MEMO_LEN as usize);
+
 /// Verifies (#89) that the funding-goal cap rejects maximal contributions
 /// long before `event.balance + amount` can approach `i128::MAX`.
 #[test]
@@ -4121,6 +4155,12 @@ fn test_release_funds_rejects_exact_zero_amount() {
         &organizer,
         &event_id,
         &recipient,
+        &10_000_000_i128,
+        &String::from_str(&env, &purpose),
+    );
+    assert_eq!(
+        client.get_budget_line(&event_id, &line_id).purpose.len(),
+        MAX_MEMO_LEN
         &50_000_000_i128,
         &String::from_str(&env, "Venue"),
     );
@@ -4155,6 +4195,7 @@ fn test_cancel_event_emits_event_cancelled_with_exact_balance() {
 }
 
 #[test]
+fn test_attach_receipt_rejects_uri_one_byte_over_max_receipt_uri_len() {
 fn test_release_funds_fails_with_insufficient_funds_when_line_has_room() {
     let env = Env::default();
     env.mock_all_auths();
@@ -4162,6 +4203,7 @@ fn test_release_funds_fails_with_insufficient_funds_when_line_has_room() {
     let organizer = Address::generate(&env);
     let sponsor = Address::generate(&env);
     let recipient = Address::generate(&env);
+    token_admin.mint(&sponsor, &50_000_000_i128);
     token_admin.mint(&sponsor, &100_000_000_i128);
 
     let event_id = create_test_event(&env, &client, &organizer);
@@ -4169,6 +4211,68 @@ fn test_release_funds_fails_with_insufficient_funds_when_line_has_room() {
         &organizer,
         &event_id,
         &recipient,
+        &20_000_000_i128,
+        &String::from_str(&env, "Sound"),
+    );
+    client.sponsor_event(&sponsor, &event_id, &20_000_000_i128);
+    client.end_event(&organizer, &event_id);
+    let payout_id = client.release_funds(&organizer, &event_id, &line_id, &10_000_000_i128);
+
+    let uri = "u".repeat((MAX_RECEIPT_URI_LEN + 1) as usize);
+    let hash = BytesN::from_array(&env, &[9u8; 32]);
+    assert_eq!(
+        client
+            .try_attach_receipt(
+                &organizer,
+                &event_id,
+                &payout_id,
+                &hash,
+                &Some(String::from_str(&env, &uri)),
+            )
+            .err(),
+        Some(Ok(Error::InvalidReceiptUri))
+    );
+}
+
+#[test]
+fn test_attach_receipt_accepts_uri_at_exact_max_receipt_uri_len() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_, token_admin, _, client) = setup(&env);
+    let organizer = Address::generate(&env);
+    let sponsor = Address::generate(&env);
+    let recipient = Address::generate(&env);
+    token_admin.mint(&sponsor, &50_000_000_i128);
+
+    let event_id = create_test_event(&env, &client, &organizer);
+    let line_id = client.add_budget_line(
+        &organizer,
+        &event_id,
+        &recipient,
+        &20_000_000_i128,
+        &String::from_str(&env, "Sound"),
+    );
+    client.sponsor_event(&sponsor, &event_id, &20_000_000_i128);
+    client.end_event(&organizer, &event_id);
+    let payout_id = client.release_funds(&organizer, &event_id, &line_id, &10_000_000_i128);
+
+    let uri = "u".repeat(MAX_RECEIPT_URI_LEN as usize);
+    let hash = BytesN::from_array(&env, &[9u8; 32]);
+    client.attach_receipt(
+        &organizer,
+        &event_id,
+        &payout_id,
+        &hash,
+        &Some(String::from_str(&env, &uri)),
+    );
+    assert_eq!(
+        client
+            .get_payout(&event_id, &payout_id)
+            .receipt_uri
+            .unwrap()
+            .len(),
+        MAX_RECEIPT_URI_LEN
+    );
         &100_000_000_i128,
         &String::from_str(&env, "Production"),
     );
