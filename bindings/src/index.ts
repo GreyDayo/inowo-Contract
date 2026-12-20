@@ -560,6 +560,12 @@ export interface Client {
    */
   update_event_details: ({organizer, event_id, name, description, venue}: {organizer: string, event_id: u32, name: string, description: string, venue: string}, options?: MethodOptions) => Promise<AssembledTransaction<Result<void>>>
 
+  /**
+   * Construct and simulate a get_budget_line_remaining transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
+   * Returns how much of a budget line remains unreleased (`amount - released`).
+   */
+  get_budget_line_remaining: ({event_id, line_id}: {event_id: u32, line_id: u32}, options?: MethodOptions) => Promise<AssembledTransaction<Result<i128>>>
+
 }
 export class Client extends ContractClient {
   static async deploy<T = Client>(
@@ -596,6 +602,7 @@ export class Client extends ContractClient {
         "AAAAAAAAADxSZXR1cm5zIHRoZSB0b2tlbiBjb250cmFjdCBhZGRyZXNzIGNvbmZpZ3VyZWQgYXQgZGVwbG95bWVudC4AAAAJZ2V0X3Rva2VuAAAAAAAAAAAAAAEAAAPpAAAAEwAAAAM=",
         "AAAAAAAAAENSZXR1cm5zIHRoZSB0b3RhbCBudW1iZXIgb2Ygc3BvbnNvcnNoaXAgY29udHJpYnV0aW9ucyBmb3IgYW4gZXZlbnQuAAAAAA1zcG9uc29yX2NvdW50AAAAAAAAAQAAAAAAAAAIZXZlbnRfaWQAAAAEAAAAAQAAA+kAAAAEAAAAAw==",
         "AAAAAAAAAEVTcG9uc29yIGNsYWltcyBiYWNrIGV2ZXJ5dGhpbmcgdGhleSBjb250cmlidXRlZCB0byBhIGNhbmNlbGxlZCBldmVudC4AAAAAAAAScmVmdW5kX3Nwb25zb3JzaGlwAAAAAAACAAAAAAAAAAdzcG9uc29yAAAAABMAAAAAAAAACGV2ZW50X2lkAAAABAAAAAEAAAPpAAAACwAAAAM=",
+        "AAAAAAAAAEtSZXR1cm5zIGhvdyBtdWNoIG9mIGEgYnVkZ2V0IGxpbmUgcmVtYWlucyB1bnJlbGVhc2VkIChgYW1vdW50IC0gcmVsZWFzZWRgKS4AAAAAGWdldF9idWRnZXRfbGluZV9yZW1haW5pbmcAAAAAAAACAAAAAAAAAAhldmVudF9pZAAAAAQAAAAAAAAAB2xpbmVfaWQAAAAABAAAAAEAAAPpAAAACwAAAAM=",
         "AAAAAAAAAF5SZXR1cm5zIGhvdyBtdWNoIGEgc3BvbnNvciBjdXJyZW50bHkgaGFzIGNvbnRyaWJ1dGVkIChhbmQgbm90IHlldCBiZWVuCnJlZnVuZGVkKSBmb3IgYW4gZXZlbnQuAAAAAAARZ2V0X3Nwb25zb3JfdG90YWwAAAAAAAACAAAAAAAAAAhldmVudF9pZAAAAAQAAAAAAAAAB3Nwb25zb3IAAAAAEwAAAAEAAAPpAAAACwAAAAM=",
         "AAAAAAAAAFZPcmdhbml6ZXIgY3JlYXRlcyBhIG5ldyBldmVudCB3aXRoIG9uZSBvciBtb3JlIHRpY2tldCB0aWVycy4KUmV0dXJucyB0aGUgbmV3IGV2ZW50IElELgAAAAAADGNyZWF0ZV9ldmVudAAAAAgAAAAAAAAACW9yZ2FuaXplcgAAAAAAABMAAAAAAAAABG5hbWUAAAAQAAAAAAAAAAtkZXNjcmlwdGlvbgAAAAAQAAAAAAAAAAV2ZW51ZQAAAAAAABAAAAAAAAAACWRhdGVfdW5peAAAAAAAAAYAAAAAAAAADGZ1bmRpbmdfZ29hbAAAAAsAAAAAAAAAEGZ1bmRpbmdfZGVhZGxpbmUAAAAGAAAAAAAAAAV0aWVycwAAAAAAA+oAAAfQAAAACVRpZXJJbnB1dAAAAAAAAAEAAAPpAAAABAAAAAM=",
         "AAAAAAAAAGZTcG9uc29yIGNvbnRyaWJ1dGVzIFVTREMgdG8gYW4gZXZlbnQuCkNvbnRyaWJ1dGlvbiBpcyByZWNvcmRlZCBwdWJsaWNseSBhZ2FpbnN0IHRoZSBzcG9uc29yJ3MgYWRkcmVzcy4AAAAAAA1zcG9uc29yX2V2ZW50AAAAAAAAAwAAAAAAAAAHc3BvbnNvcgAAAAATAAAAAAAAAAhldmVudF9pZAAAAAQAAAAAAAAABmFtb3VudAAAAAAACwAAAAEAAAPpAAAAAgAAAAM=",
@@ -689,6 +696,7 @@ export class Client extends ContractClient {
         get_organizer_stats: this.txFromJSON<OrganizerStats>,
         get_organizer_events: this.txFromJSON<Array<u32>>,
         get_tickets_by_owner: this.txFromJSON<Result<Array<u32>>>,
-        update_event_details: this.txFromJSON<Result<void>>
+        update_event_details: this.txFromJSON<Result<void>>,
+        get_budget_line_remaining: this.txFromJSON<Result<i128>>
   }
 }

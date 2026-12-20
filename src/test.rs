@@ -4095,6 +4095,8 @@ fn test_cross_organizer_isolation_for_event_scoped_admin_functions() {
 /// long before `event.balance + amount` can approach `i128::MAX`.
 #[test]
 fn test_sponsor_event_rejects_maximal_contribution_before_i128_overflow() {
+#[test]
+fn test_release_funds_rejects_exact_zero_amount() {
     let env = Env::default();
     env.mock_all_auths();
     let (_, token_admin, _, client) = setup(&env);
@@ -4111,4 +4113,437 @@ fn test_sponsor_event_rejects_maximal_contribution_before_i128_overflow() {
         Some(Ok(Error::FundingGoalExceeded))
     );
     assert_eq!(client.get_balance(&event_id), 0_i128);
+    let recipient = Address::generate(&env);
+    token_admin.mint(&sponsor, &100_000_000_i128);
+
+    let event_id = create_test_event(&env, &client, &organizer);
+    let line_id = client.add_budget_line(
+        &organizer,
+        &event_id,
+        &recipient,
+        &50_000_000_i128,
+        &String::from_str(&env, "Venue"),
+    );
+    client.sponsor_event(&sponsor, &event_id, &50_000_000_i128);
+    client.end_event(&organizer, &event_id);
+
+    assert_eq!(
+        client
+            .try_release_funds(&organizer, &event_id, &line_id, &0_i128)
+            .err(),
+        Some(Ok(Error::InvalidAmount))
+fn test_cancel_event_emits_event_cancelled_with_exact_balance() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_, token_admin, contract_id, client) = setup(&env);
+    let organizer = Address::generate(&env);
+    let sponsor = Address::generate(&env);
+    token_admin.mint(&sponsor, &100_000_000_i128);
+    let event_id = create_test_event(&env, &client, &organizer);
+
+    client.sponsor_event(&sponsor, &event_id, &75_000_000_i128);
+    client.cancel_event(&organizer, &event_id);
+
+    assert_eq!(
+        env.events().all().filter_by_contract(&contract_id),
+        [EventCancelled {
+            event_id,
+            balance: 75_000_000,
+        }
+        .to_xdr(&env, &contract_id)]
+    );
+}
+
+#[test]
+fn test_release_funds_fails_with_insufficient_funds_when_line_has_room() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_, token_admin, _, client) = setup(&env);
+    let organizer = Address::generate(&env);
+    let sponsor = Address::generate(&env);
+    let recipient = Address::generate(&env);
+    token_admin.mint(&sponsor, &100_000_000_i128);
+
+    let event_id = create_test_event(&env, &client, &organizer);
+    let line_id = client.add_budget_line(
+        &organizer,
+        &event_id,
+        &recipient,
+        &100_000_000_i128,
+        &String::from_str(&env, "Production"),
+    );
+    client.sponsor_event(&sponsor, &event_id, &30_000_000_i128);
+    client.end_event(&organizer, &event_id);
+
+    assert_eq!(
+        client
+            .try_release_funds(&organizer, &event_id, &line_id, &50_000_000_i128)
+            .err(),
+        Some(Ok(Error::InsufficientFunds))
+fn test_end_event_emits_event_ended_with_exact_balance() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_, token_admin, contract_id, client) = setup(&env);
+    let organizer = Address::generate(&env);
+    let sponsor = Address::generate(&env);
+    token_admin.mint(&sponsor, &100_000_000_i128);
+    let event_id = create_test_event(&env, &client, &organizer);
+
+    client.sponsor_event(&sponsor, &event_id, &60_000_000_i128);
+    client.end_event(&organizer, &event_id);
+
+    assert_eq!(
+        env.events().all().filter_by_contract(&contract_id),
+        [EventEnded {
+            event_id,
+            balance: 60_000_000,
+        }
+        .to_xdr(&env, &contract_id)]
+    );
+}
+
+#[test]
+fn test_get_budget_line_fails_for_out_of_range_line_id() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_, _, _, client) = setup(&env);
+    let organizer = Address::generate(&env);
+    let event_id = create_test_event(&env, &client, &organizer);
+
+    assert_eq!(
+        client.try_get_budget_line(&event_id, &99_u32).err(),
+        Some(Ok(Error::BudgetLineNotFound))
+fn test_expire_event_emits_event_expired_with_exact_balance() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_, token_admin, contract_id, client) = setup(&env);
+    let organizer = Address::generate(&env);
+    let sponsor = Address::generate(&env);
+    token_admin.mint(&sponsor, &100_000_000_i128);
+    let event_id = create_test_event(&env, &client, &organizer);
+
+    client.sponsor_event(&sponsor, &event_id, &45_000_000_i128);
+    env.ledger().with_mut(|l| l.timestamp = 1_700_000_001);
+    client.expire_event(&event_id);
+
+    assert_eq!(
+        env.events().all().filter_by_contract(&contract_id),
+        [EventExpired {
+            event_id,
+            balance: 45_000_000,
+        }
+        .to_xdr(&env, &contract_id)]
+    );
+}
+
+#[test]
+fn test_get_payout_fails_for_out_of_range_payout_id() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_, _, _, client) = setup(&env);
+    let organizer = Address::generate(&env);
+    let event_id = create_test_event(&env, &client, &organizer);
+
+    assert_eq!(
+        client.try_get_payout(&event_id, &99_u32).err(),
+        Some(Ok(Error::PayoutNotFound))
+    );
+fn test_two_events_balances_stay_isolated_when_only_one_is_sponsored() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_, token_admin, _contract_id, client) = setup(&env);
+    let organizer = Address::generate(&env);
+    let sponsor = Address::generate(&env);
+    token_admin.mint(&sponsor, &100_000_000_i128);
+
+    let event_a = create_test_event(&env, &client, &organizer);
+    let event_b = create_test_event(&env, &client, &organizer);
+
+    client.sponsor_event(&sponsor, &event_a, &50_000_000_i128);
+
+    assert_eq!(client.get_balance(&event_a), 50_000_000_i128);
+    assert_eq!(client.get_balance(&event_b), 0_i128);
+/// Regression test (#88): verifies `[profile.release]` `overflow-checks = true`
+/// traps on i128 overflow rather than silently wrapping.
+#[test]
+#[should_panic]
+fn test_i128_addition_overflow_traps_not_wraps() {
+    let a = i128::MAX;
+    let b = 1_i128;
+    let _sum = core::hint::black_box(a) + core::hint::black_box(b);
+}
+
+#[test]
+fn test_cancelled_event_get_event_balance_updates_after_refund() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_token_addr, token_admin, _contract_id, client) = setup(&env);
+    let organizer = Address::generate(&env);
+    let buyer1 = Address::generate(&env);
+    let buyer2 = Address::generate(&env);
+
+    token_admin.mint(&buyer1, &50_000_000_i128);
+    token_admin.mint(&buyer2, &50_000_000_i128);
+
+    let event_id = create_test_event(&env, &client, &organizer);
+    let ticket1 = client.buy_ticket(&buyer1, &event_id, &0);
+    let _ticket2 = client.buy_ticket(&buyer2, &event_id, &0);
+
+    client.cancel_event(&organizer, &event_id);
+    assert_eq!(client.get_event(&event_id).balance, 20_000_000_i128);
+
+    client.refund_ticket(&buyer1, &event_id, &ticket1);
+    assert_eq!(client.get_event(&event_id).balance, 10_000_000_i128);
+}
+
+#[test]
+fn test_create_event_rejects_empty_tiers_vector() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_token_addr, _token_admin, _contract_id, client) = setup(&env);
+    let organizer = Address::generate(&env);
+    let empty_tiers: Vec<TierInput> = Vec::new(&env);
+
+    let res = client.try_create_event(
+        &organizer,
+        &String::from_str(&env, "Empty Tiers Event"),
+        &String::from_str(&env, "Should fail"),
+        &String::from_str(&env, "Online"),
+        &1_750_000_000_u64,
+        &100_000_000_i128,
+        &1_700_000_000_u64,
+        &empty_tiers,
+    );
+    assert_eq!(res.err(), Some(Ok(Error::NoTiers)));
+}
+
+#[test]
+fn test_create_event_rejects_date_before_funding_deadline() {
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().with_mut(|l| l.timestamp = 1_600_000_000);
+    let (_token_addr, _token_admin, _contract_id, client) = setup(&env);
+    let organizer = Address::generate(&env);
+
+    let res = client.try_create_event(
+        &organizer,
+        &String::from_str(&env, "Bad Dates Event"),
+        &String::from_str(&env, "Date before deadline"),
+        &String::from_str(&env, "Online"),
+        &1_650_000_000_u64, // date_unix earlier than funding_deadline
+        &100_000_000_i128,
+        &1_700_000_000_u64, // funding_deadline
+        &default_tiers(&env),
+    );
+    assert_eq!(res.err(), Some(Ok(Error::InvalidFundingDeadline)));
+#[test]
+fn test_get_budget_line_remaining_tracks_unreleased_and_partial_releases() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let (_, token_admin, _, client) = setup(&env);
+    let organizer = Address::generate(&env);
+    let sponsor = Address::generate(&env);
+    let recipient_a = Address::generate(&env);
+    let recipient_b = Address::generate(&env);
+
+    token_admin.mint(&sponsor, &300_000_000_i128);
+
+    let event_id = create_test_event(&env, &client, &organizer);
+    let line_partial = client.add_budget_line(
+        &organizer,
+        &event_id,
+        &recipient_a,
+        &200_000_000_i128,
+        &String::from_str(&env, "Venue"),
+    );
+    let line_untouched = client.add_budget_line(
+        &organizer,
+        &event_id,
+        &recipient_b,
+        &100_000_000_i128,
+        &String::from_str(&env, "Sound"),
+    );
+
+    assert_eq!(
+        client.get_budget_line_remaining(&event_id, &line_partial),
+        200_000_000_i128
+    );
+    assert_eq!(
+        client.get_budget_line_remaining(&event_id, &line_untouched),
+        100_000_000_i128
+    );
+
+    client.sponsor_event(&sponsor, &event_id, &300_000_000_i128);
+    client.end_event(&organizer, &event_id);
+
+    client.release_funds(&organizer, &event_id, &line_partial, &75_000_000_i128);
+    assert_eq!(
+        client.get_budget_line_remaining(&event_id, &line_partial),
+        125_000_000_i128
+    );
+    assert_eq!(
+        client.get_budget_line_remaining(&event_id, &line_untouched),
+        100_000_000_i128
+    );
+
+    client.release_funds(&organizer, &event_id, &line_partial, &125_000_000_i128);
+    assert_eq!(
+        client.get_budget_line_remaining(&event_id, &line_partial),
+        0
+    );
+
+    assert_eq!(
+        client.try_get_budget_line_remaining(&event_id, &99).err(),
+        Some(Ok(Error::BudgetLineNotFound))
+    );
+    assert_eq!(
+        client.try_get_budget_line_remaining(&99, &0).err(),
+        Some(Ok(Error::EventNotFound))
+    );
+fn test_budgeted_total_storage_extends_ttl() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let (_, _, contract_id, client) = setup(&env);
+    let organizer = Address::generate(&env);
+    let recipient = Address::generate(&env);
+    let event_id = create_test_event(&env, &client, &organizer);
+
+    client.add_budget_line(
+        &organizer,
+        &event_id,
+        &recipient,
+        &100_000_000_i128,
+        &String::from_str(&env, "Venue"),
+    );
+
+    env.as_contract(&contract_id, || {
+        let persistent = env.storage().persistent();
+        assert_eq!(
+            persistent.get_ttl(&DataKey::BudgetedTotal(event_id)),
+            TTL_EXTEND_TO
+        );
+    });
+
+    let step = TTL_EXTEND_TO - TTL_THRESHOLD + 1;
+    env.ledger()
+        .set_sequence_number(env.ledger().sequence() + step);
+
+    env.as_contract(&contract_id, || {
+        let persistent = env.storage().persistent();
+        assert!(persistent.get_ttl(&DataKey::BudgetedTotal(event_id)) < TTL_THRESHOLD);
+    });
+
+    client.add_budget_line(
+        &organizer,
+        &event_id,
+        &recipient,
+        &50_000_000_i128,
+        &String::from_str(&env, "Sound"),
+    );
+
+    env.as_contract(&contract_id, || {
+        let persistent = env.storage().persistent();
+        assert_eq!(
+            persistent.get_ttl(&DataKey::BudgetedTotal(event_id)),
+            TTL_EXTEND_TO
+        );
+    });
+}
+
+fn decay_organizer_stats_ttl(env: &Env, contract_id: &Address, organizer: &Address) {
+    let step = TTL_EXTEND_TO - TTL_THRESHOLD + 1;
+    env.ledger()
+        .set_sequence_number(env.ledger().sequence() + step);
+    env.as_contract(contract_id, || {
+        let persistent = env.storage().persistent();
+        assert!(persistent.get_ttl(&DataKey::OrganizerStats(organizer.clone())) < TTL_THRESHOLD);
+    });
+}
+
+fn assert_organizer_stats_ttl_extended(env: &Env, contract_id: &Address, organizer: &Address) {
+    env.as_contract(contract_id, || {
+        let persistent = env.storage().persistent();
+        assert_eq!(
+            persistent.get_ttl(&DataKey::OrganizerStats(organizer.clone())),
+            TTL_EXTEND_TO
+        );
+    });
+}
+
+#[test]
+fn test_organizer_stats_storage_extends_ttl_after_money_moving_calls() {
+    {
+        let env = Env::default();
+        env.mock_all_auths();
+        let (_, token_admin, contract_id, client) = setup(&env);
+        let organizer = Address::generate(&env);
+        let sponsor = Address::generate(&env);
+        token_admin.mint(&sponsor, &50_000_000_i128);
+        let event_id = create_test_event(&env, &client, &organizer);
+
+        decay_organizer_stats_ttl(&env, &contract_id, &organizer);
+        client.sponsor_event(&sponsor, &event_id, &20_000_000_i128);
+        assert_organizer_stats_ttl_extended(&env, &contract_id, &organizer);
+    }
+
+    {
+        let env = Env::default();
+        env.mock_all_auths();
+        let (_, token_admin, contract_id, client) = setup(&env);
+        let organizer = Address::generate(&env);
+        let buyer = Address::generate(&env);
+        token_admin.mint(&buyer, &50_000_000_i128);
+        let event_id = create_test_event(&env, &client, &organizer);
+
+        decay_organizer_stats_ttl(&env, &contract_id, &organizer);
+        client.buy_ticket(&buyer, &event_id, &0);
+        assert_organizer_stats_ttl_extended(&env, &contract_id, &organizer);
+    }
+
+    {
+        let env = Env::default();
+        env.mock_all_auths();
+        let (_, token_admin, contract_id, client) = setup(&env);
+        let organizer = Address::generate(&env);
+        let recipient = Address::generate(&env);
+        let event_id = ended_event_with_funds(&env, &client, &token_admin, &organizer, &recipient);
+
+        decay_organizer_stats_ttl(&env, &contract_id, &organizer);
+        client.release_funds(&organizer, &event_id, &0, &100_000_000_i128);
+        assert_organizer_stats_ttl_extended(&env, &contract_id, &organizer);
+    }
+
+    {
+        let env = Env::default();
+        env.mock_all_auths();
+        let (_, token_admin, contract_id, client) = setup(&env);
+        let organizer = Address::generate(&env);
+        let buyer = Address::generate(&env);
+        token_admin.mint(&buyer, &50_000_000_i128);
+        let event_id = create_test_event(&env, &client, &organizer);
+        let ticket_id = client.buy_ticket(&buyer, &event_id, &0);
+        client.cancel_event(&organizer, &event_id);
+
+        decay_organizer_stats_ttl(&env, &contract_id, &organizer);
+        client.refund_ticket(&buyer, &event_id, &ticket_id);
+        assert_organizer_stats_ttl_extended(&env, &contract_id, &organizer);
+    }
+
+    {
+        let env = Env::default();
+        env.mock_all_auths();
+        let (_, token_admin, contract_id, client) = setup(&env);
+        let organizer = Address::generate(&env);
+        let sponsor = Address::generate(&env);
+        token_admin.mint(&sponsor, &50_000_000_i128);
+        let event_id = create_test_event(&env, &client, &organizer);
+        client.sponsor_event(&sponsor, &event_id, &20_000_000_i128);
+        client.cancel_event(&organizer, &event_id);
+
+        decay_organizer_stats_ttl(&env, &contract_id, &organizer);
+        client.refund_sponsorship(&sponsor, &event_id);
+        assert_organizer_stats_ttl_extended(&env, &contract_id, &organizer);
+    }
 }
